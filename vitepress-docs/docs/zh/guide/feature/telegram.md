@@ -17,6 +17,8 @@ worker 默认的 `worker.dev` 域名的证书是不被 telegram 支持的，配�
 
 请先创建一个 Telegram Bot，然后获取 `token`，然后执行下面的命令，将 `token` 添加到 secrets 中
 
+同时需要配置 `TELEGRAM_WEBHOOK_SECRET`（1-256 位，仅支持 `A-Z`、`a-z`、`0-9`、`_`、`-`），用于校验 webhook 请求确实来自 Telegram，未配置时 Bot 无法初始化，webhook 会拒绝所有请求。修改后需要在 admin 页面重新点击 `初始化`
+
 > [!NOTE]
 > 如果你觉得麻烦，也可以直接明文放在 `wrangler.toml` 中 `[vars]` 下面，但是不推荐这样做
 
@@ -26,6 +28,7 @@ worker 默认的 `worker.dev` 域名的证书是不被 telegram 支持的，配�
 # 切换到 worker 目录
 cd worker
 pnpm wrangler secret put TELEGRAM_BOT_TOKEN
+pnpm wrangler secret put TELEGRAM_WEBHOOK_SECRET
 ```
 
 ## Bot

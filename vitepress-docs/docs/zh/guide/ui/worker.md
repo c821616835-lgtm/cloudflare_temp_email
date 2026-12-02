@@ -101,6 +101,8 @@
 
     请先创建一个 Telegram Bot，然后获取 `token`，将 `token` 添加到 `Variables and Secrets` 中, 变量名称: `TELEGRAM_BOT_TOKEN`
 
+    同时添加 webhook 校验密钥, 变量名称: `TELEGRAM_WEBHOOK_SECRET`（1-256 位，仅支持 `A-Z`、`a-z`、`0-9`、`_`、`-`）
+
 11. 如果你想要使用 admin 页面中的定时任务清理邮件，需要到 `Settings` -> `Trigger Events` -> `Cron Triggers` 中添加定时任务.
 
     > [!NOTE]

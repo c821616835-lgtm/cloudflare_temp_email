@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |Telegram| webhook 校验 `X-Telegram-Bot-Api-Secret-Token`，需要新增 `TELEGRAM_WEBHOOK_SECRET` 配置并在 admin 页面重新点击 `初始化`，否则 Telegram Bot 将无法使用
 
 ## v1.0.6
 
