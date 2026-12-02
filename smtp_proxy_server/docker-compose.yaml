@@ -6,9 +6,14 @@ services:
     #   dockerfile: dockerfile
     container_name: "smtp_proxy_server"
     ports:
+      # SMTP requires STARTTLS before AUTH, IMAP is served over TLS only
       - "8025:8025"
       - "11143:11143"
+    volumes:
+      - ./certs:/certs:ro
     environment:
       - proxy_url=https://temp-email-api.xxx.xxx
       - port=8025
       - imap_port=11143
+      - tls_cert_file=/certs/fullchain.pem
+      - tls_key_file=/certs/privkey.pem

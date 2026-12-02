@@ -57,6 +57,8 @@ from email.mime.multipart import MIMEMultipart
 
 
 with smtplib.SMTP('localhost', 8025) as smtp:
+    # 代理只在 TLS 连接上接受登录
+    smtp.starttls()
     smtp.login("jwt", "此处填写你的JWT令牌密码")
     message = MIMEMultipart()
     message['From'] = "Me <me@awsl.uk>"
