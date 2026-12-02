@@ -54,6 +54,7 @@ app.use('/*', async (c, next) => {
 		|| c.req.path.startsWith("/api/send_mail")
 		|| c.req.path.startsWith("/external/api/send_mail")
 		|| c.req.path.startsWith("/user_api/register")
+		|| c.req.path.startsWith("/user_api/reset_password")
 		|| c.req.path.startsWith("/user_api/verify_code")
 	) {
 		// Check IP blacklist first (early rejection for blacklisted IPs)
@@ -187,6 +188,7 @@ app.use('/user_api/*', async (c, next) => {
 	if (
 		c.req.path.startsWith("/user_api/open_settings")
 		|| c.req.path.startsWith("/user_api/register")
+		|| c.req.path.startsWith("/user_api/reset_password")
 		|| c.req.path.startsWith("/user_api/login")
 		|| c.req.path.startsWith("/user_api/verify_code")
 		|| c.req.path.startsWith("/user_api/passkey/authenticate_")

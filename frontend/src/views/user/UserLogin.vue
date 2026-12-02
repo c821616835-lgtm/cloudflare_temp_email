@@ -163,6 +163,36 @@ const emailSignup = async () => {
     }
 };
 
+const emailResetPassword = async () => {
+    if (!user.value.email || !user.value.password) {
+        message.error(t('pleaseInput'));
+        return;
+    }
+    if (!user.value.code) {
+        message.error(t('pleaseInputCode'));
+        return;
+    }
+    try {
+        const res = await api.fetch(`/user_api/reset_password`, {
+            method: "POST",
+            body: JSON.stringify({
+                email: user.value.email,
+                // hash password
+                password: await hashPassword(user.value.password),
+                code: user.value.code
+            }),
+            message: message
+        });
+        if (res) {
+            tabValue.value = "signin";
+            message.success(t('pleaseLogin'));
+        }
+        showModal.value = false;
+    } catch (error) {
+        message.error(error.message || "reset password failed");
+    }
+};
+
 const passkeyLogin = async () => {
     try {
         const options = await api.fetch(`/user_api/passkey/authenticate_request`, {
@@ -281,7 +311,7 @@ onMounted(async () => {
                         </n-button>
                     </n-input-group>
                 </n-form-item-row>
-                <n-button @click="emailSignup" type="primary" block secondary strong>
+                <n-button @click="emailResetPassword" type="primary" block secondary strong>
                     {{ t('resetPassword') }}
                 </n-button>
             </n-form>

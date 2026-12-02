@@ -30,6 +30,7 @@ const messages: LocaleMessages = {
     InvalidEmailOrPasswordMsg: "无效的邮箱或密码",
     VerifyMailSenderNotSetMsg: "验证邮件发送邮箱未设置, 请联系管理员",
     CodeAlreadySentMsg: "验证码已发送, 请稍等",
+    TooManyVerifyRequestsMsg: "该邮箱请求过于频繁, 请稍后再试",
     InvalidUserDefaultRoleMsg: "无效的用户默认角色, 请联系管理员",
     FailedUpdateUserDefaultRoleMsg: "更新用户默认角色失败, 请联系管理员",
 

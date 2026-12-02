@@ -21,6 +21,7 @@ api.delete('/user_api/mails/:id', user_mail_api.deleteMail);
 api.post('/user_api/login', user.login);
 api.post('/user_api/verify_code', user.verifyCode);
 api.post('/user_api/register', user.register);
+api.post('/user_api/reset_password', user.resetPassword);
 
 // oauth2 api
 api.get('/user_api/oauth2/login_url', oauth2.getOauth2LoginUrl);
