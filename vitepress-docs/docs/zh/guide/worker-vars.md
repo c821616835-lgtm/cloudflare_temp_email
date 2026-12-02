@@ -107,6 +107,7 @@
 
 | 变量名           | 类型 | 说明                                                                   | 示例 |
 | ---------------- | ---- | ---------------------------------------------------------------------- | ---- |
+| `TELEGRAM_WEBHOOK_SECRET` | Secret | 必填，Telegram webhook 校验密钥，1-256 位 `A-Z`、`a-z`、`0-9`、`_`、`-`，修改后需在 admin 页面重新初始化 | `xxx` |
 | `TG_MAX_ADDRESS` | 数字 | telegram bot 最多绑定邮箱数量                                          | `5`  |
 | `TG_BOT_INFO`    | 文本 | 可不配置，telegram BOT_INFO，预定义的 BOT_INFO 可以降低 webhook 的延迟 | `{}` |
 

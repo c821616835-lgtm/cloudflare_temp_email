@@ -123,10 +123,11 @@ run_worker_first = true
 > [!NOTE]
 > 如果不需要 Telegram Bot, 可跳过此步骤
 
-请先创建一个 Telegram Bot，然后获取 `token`，然后执行下面的命令，将 `token` 添加到 secrets 中
+请先创建一个 Telegram Bot，然后获取 `token`，然后执行下面的命令，将 `token` 和 webhook 校验密钥 `TELEGRAM_WEBHOOK_SECRET`（1-256 位，仅支持 `A-Z`、`a-z`、`0-9`、`_`、`-`）添加到 secrets 中
 
 ```bash
 pnpm wrangler secret put TELEGRAM_BOT_TOKEN
+pnpm wrangler secret put TELEGRAM_WEBHOOK_SECRET
 ```
 
 ## 部署

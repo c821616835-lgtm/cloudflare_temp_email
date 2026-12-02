@@ -129,6 +129,9 @@ ENABLE_AUTO_REPLY = false
 # CF_TURNSTILE_SITE_KEY = ""
 # CF_TURNSTILE_SECRET_KEY = ""
 # telegram bot
+# webhook secret, required for the telegram bot, 1-256 characters of A-Z, a-z, 0-9, _ or -
+# recommended to set it via `wrangler secret put TELEGRAM_WEBHOOK_SECRET`
+# TELEGRAM_WEBHOOK_SECRET = ""
 # TG_MAX_ADDRESS = 5
 # telegram bot info, predefined bot info can reduce latency of the webhook
 # TG_BOT_INFO = "{}"

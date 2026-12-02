@@ -5,6 +5,7 @@ import { Writable } from 'node:stream'
 import { newTelegramBot, initTelegramBotCommands, sendMailToTelegram } from './telegram'
 import settings from './settings'
 import miniapp from './miniapp'
+import { getStringValue } from '../utils'
 
 export const api = new Hono<HonoCustomType>();
 export { sendMailToTelegram }
@@ -29,7 +30,36 @@ api.use("/admin/telegram/*", async (c, next) => {
     return await next();
 });
 
+const TELEGRAM_SECRET_HEADER = "X-Telegram-Bot-Api-Secret-Token";
+// https://core.telegram.org/bots/api#setwebhook
+const TELEGRAM_SECRET_PATTERN = /^[A-Za-z0-9_-]{1,256}$/;
+
+const secretMatches = async (expected: string, provided: string | undefined): Promise<boolean> => {
+    if (!provided) {
+        return false;
+    }
+    const encoder = new TextEncoder();
+    const [a, b] = await Promise.all([
+        crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+        crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    ]);
+    const x = new Uint8Array(a);
+    const y = new Uint8Array(b);
+    let diff = 0;
+    for (let i = 0; i < x.length; i++) {
+        diff |= x[i] ^ y[i];
+    }
+    return diff === 0;
+}
+
 api.post("/telegram/webhook", async (c) => {
+    const secret = getStringValue(c.env.TELEGRAM_WEBHOOK_SECRET);
+    if (!secret) {
+        return c.text("TELEGRAM_WEBHOOK_SECRET is required", 403);
+    }
+    if (!await secretMatches(secret, c.req.header(TELEGRAM_SECRET_HEADER))) {
+        return c.text("Unauthorized", 401);
+    }
     const token = c.env.TELEGRAM_BOT_TOKEN;
     const bot = newTelegramBot(c, token);
     let body = null;
@@ -45,12 +75,19 @@ api.post("/telegram/webhook", async (c) => {
 });
 
 api.post("/admin/telegram/init", async (c) => {
+    const secret = getStringValue(c.env.TELEGRAM_WEBHOOK_SECRET);
+    if (!secret) {
+        return c.text("TELEGRAM_WEBHOOK_SECRET is required", 403);
+    }
+    if (!TELEGRAM_SECRET_PATTERN.test(secret)) {
+        return c.text("TELEGRAM_WEBHOOK_SECRET must be 1-256 characters of A-Z, a-z, 0-9, _ or -", 400);
+    }
     const domain = new URL(c.req.url).host;
     const token = c.env.TELEGRAM_BOT_TOKEN;
     const webhookUrl = `https://${domain}/telegram/webhook`;
     console.log(`setting webhook to ${webhookUrl}`);
     const bot = newTelegramBot(c, token);
-    await bot.telegram.setWebhook(webhookUrl)
+    await bot.telegram.setWebhook(webhookUrl, { secret_token: secret })
     await initTelegramBotCommands(bot);
     return c.json({
         message: "webhook set successfully",
