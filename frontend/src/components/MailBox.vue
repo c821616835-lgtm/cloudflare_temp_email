@@ -6,6 +6,7 @@ import { useGlobalState } from '../store'
 import { CloudDownloadRound, ArrowBackIosNewFilled, ArrowForwardIosFilled } from '@vicons/material'
 import { useIsMobile } from '../utils/composables'
 import { processItem } from '../utils/email-parser'
+import { sanitizeMailHtml, escapeHtml } from '../utils/sanitize-html'
 import { utcToLocalDate } from '../utils';
 import MailContentRenderer from "./MailContentRenderer.vue";
 
@@ -258,7 +259,7 @@ const replyMail = async () => {
     toMail: toMail,
     subject: `${t('reply')}: ${curMail.value.subject}`,
     contentType: 'rich',
-    content: curMail.value.text ? `<p><br></p><blockquote>${curMail.value.text}</blockquote><p><br></p>` : '',
+    content: curMail.value.text ? `<p><br></p><blockquote>${escapeHtml(curMail.value.text)}</blockquote><p><br></p>` : '',
   });
   indexTab.value = 'sendmail';
 };
@@ -267,7 +268,7 @@ const forwardMail = async () => {
   Object.assign(sendMailModel.value, {
     subject: `${t('forwardMail')}: ${curMail.value.subject}`,
     contentType: curMail.value.message ? 'html' : 'text',
-    content: curMail.value.message || curMail.value.text,
+    content: curMail.value.message ? sanitizeMailHtml(curMail.value.message) : curMail.value.text,
   });
   indexTab.value = 'sendmail';
 };

@@ -1,10 +1,11 @@
 <template>
-    <div v-if="useFallback" v-html="htmlContent"></div>
+    <div v-if="useFallback" ref="fallbackHost"></div>
     <div v-else ref="shadowHost"></div>
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { sanitizeMailHtmlToFragment } from '../utils/sanitize-html';
 
 const props = defineProps({
     htmlContent: {
@@ -14,37 +15,51 @@ const props = defineProps({
 });
 
 const shadowHost = ref(null);
+const fallbackHost = ref(null);
 let shadowRoot = null;
 const useFallback = ref(false);
 
+const replaceContent = (target) => {
+    target.replaceChildren(sanitizeMailHtmlToFragment(props.htmlContent));
+};
+
+const renderFallback = async () => {
+    useFallback.value = true;
+    await nextTick();
+    if (fallbackHost.value) {
+        replaceContent(fallbackHost.value);
+    }
+};
+
 /**
- * Renders content into Shadow DOM with fallback to v-html
+ * Renders sanitized content into Shadow DOM with fallback to a plain container
  */
 const renderShadowDom = () => {
-    if (!shadowHost.value && !useFallback.value) return;
+    if (useFallback.value) {
+        renderFallback();
+        return;
+    }
+    if (!shadowHost.value) return;
 
     try {
-        // Don't attempt to use Shadow DOM if already in fallback mode
-        if (useFallback.value) return;
-
         // Initialize Shadow DOM if not already created
         if (!shadowRoot && shadowHost.value) {
             try {
                 shadowRoot = shadowHost.value.attachShadow({ mode: 'open' });
             } catch (error) {
-                console.warn('Shadow DOM not supported, falling back to v-html:', error);
-                useFallback.value = true;
+                console.warn('Shadow DOM not supported, falling back to plain container:', error);
+                renderFallback();
                 return;
             }
         }
 
         // Update content if Shadow DOM exists
         if (shadowRoot) {
-            shadowRoot.innerHTML = props.htmlContent;
+            replaceContent(shadowRoot);
         }
     } catch (error) {
-        console.error('Failed to render Shadow DOM, falling back to v-html:', error);
-        useFallback.value = true;
+        console.error('Failed to render Shadow DOM, falling back to plain container:', error);
+        renderFallback();
     }
 };
 
@@ -52,8 +67,8 @@ const renderShadowDom = () => {
 onMounted(() => {
     // Check if Shadow DOM is supported in this browser
     if (typeof Element.prototype.attachShadow !== 'function') {
-        console.warn('Shadow DOM is not supported in this browser, using v-html fallback');
-        useFallback.value = true;
+        console.warn('Shadow DOM is not supported in this browser, using plain container fallback');
+        renderFallback();
         return;
     }
 
@@ -63,7 +78,7 @@ onMounted(() => {
 // Clean up resources when component is unmounted
 onBeforeUnmount(() => {
     if (shadowRoot) {
-        shadowRoot.innerHTML = '';
+        shadowRoot.replaceChildren();
     }
     shadowRoot = null;
 });
