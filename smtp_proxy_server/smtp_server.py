@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import email
+import ssl
 import httpx
 
 from aiosmtpd.controller import Controller
@@ -16,6 +17,9 @@ class CustomSMTPHandler:
 
     def authenticator(self, server, session, envelope, mechanism, auth_data):
         fail_nothandled = AuthResult(success=False, handled=False)
+        if session.ssl is None:
+            _logger.warning("Refusing AUTH on a connection without TLS")
+            return fail_nothandled
         if mechanism not in ("LOGIN", "PLAIN"):
             _logger.warning(f"Unsupported mechanism {mechanism}")
             return fail_nothandled
@@ -28,7 +32,7 @@ class CustomSMTPHandler:
         _logger.info(
             f"handle_DATA from {envelope.mail_from} to {envelope.rcpt_tos}"
         )
-        if not isinstance(session.auth_data, LoginPassword):
+        if session.ssl is None or not isinstance(session.auth_data, LoginPassword):
             return '530 Authentication required'
         if len(envelope.rcpt_tos) != 1:
             return '500 Only one recipient allowed'
@@ -121,12 +125,28 @@ class CustomSMTPHandler:
         return '250 OK'
 
 
+def _build_tls_context():
+    if not settings.tls_enabled():
+        _logger.warning(
+            "tls_cert_file/tls_key_file not set: STARTTLS is unavailable "
+            "and SMTP AUTH will be refused"
+        )
+        return None
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(settings.tls_cert_file, settings.tls_key_file)
+    return context
+
+
 handler = CustomSMTPHandler()
+tls_context = _build_tls_context()
 server = Controller(
     handler,
     hostname="",
     port=settings.port,
-    auth_require_tls=False,
+    tls_context=tls_context,
+    require_starttls=tls_context is not None,
+    auth_require_tls=True,
     decode_data=True,
     authenticator=handler.authenticator,
     auth_exclude_mechanism=["DONT"]

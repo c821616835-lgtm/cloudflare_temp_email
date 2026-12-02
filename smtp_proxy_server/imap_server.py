@@ -3,10 +3,12 @@ import logging
 import httpx
 
 from io import BytesIO
+from OpenSSL import SSL
 from twisted.mail import imap4
 from zope.interface import implementer
+from twisted.cred.error import UnauthorizedLogin
 from twisted.cred.portal import Portal, IRealm
-from twisted.internet import protocol, reactor, defer
+from twisted.internet import interfaces, protocol, reactor, defer
 from twisted.cred.checkers import ICredentialsChecker, IUsernamePassword
 
 from config import settings
@@ -262,6 +264,27 @@ class SimpleIMAPServer(imap4.IMAP4Server):
         imap4.IMAP4Server.__init__(self)
         self.factory = factory
 
+    def _is_tls(self):
+        return interfaces.ISSLTransport(self.transport, None) is not None
+
+    def capabilities(self):
+        cap = super().capabilities()
+        if not self._is_tls():
+            cap[b"AUTH"] = []
+            cap[b"LOGINDISABLED"] = None
+        return cap
+
+    def authenticateLogin(self, user, passwd):
+        if not self._is_tls():
+            raise UnauthorizedLogin("LOGIN requires TLS")
+        return super().authenticateLogin(user, passwd)
+
+    def authenticate(self, chal, tag):
+        if not self._is_tls():
+            self.sendNegativeResponse(tag, b"AUTHENTICATE requires TLS")
+            return
+        super().authenticate(chal, tag)
+
     def lineReceived(self, line):
         # _logger.info(f"Received: {line}")
         super().lineReceived(line)
@@ -302,10 +325,34 @@ class CustomChecker:
         }))
 
 
+class TLSContextFactory:
+    def __init__(self, cert_file, key_file):
+        ctx = SSL.Context(SSL.TLS_METHOD)
+        ctx.set_min_proto_version(SSL.TLS1_2_VERSION)
+        ctx.use_certificate_chain_file(cert_file)
+        ctx.use_privatekey_file(key_file)
+        ctx.check_privatekey()
+        self._ctx = ctx
+
+    def getContext(self):
+        return self._ctx
+
+
 def start_imap_server():
     _logger.info(f"Starting IMAP server on port {settings.imap_port}")
     portal = Portal(SimpleRealm(), [CustomChecker()])
-    reactor.listenTCP(settings.imap_port, IMAPFactory(portal))
+    factory = IMAPFactory(portal)
+    if settings.tls_enabled():
+        reactor.listenSSL(
+            settings.imap_port, factory,
+            TLSContextFactory(settings.tls_cert_file, settings.tls_key_file),
+        )
+    else:
+        _logger.warning(
+            "tls_cert_file/tls_key_file not set: IMAP is served without TLS "
+            "and every login will be refused"
+        )
+        reactor.listenTCP(settings.imap_port, factory)
     reactor.run()
 
 

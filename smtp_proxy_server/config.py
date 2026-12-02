@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     port: int = 8025
     imap_port: int = 11143
     basic_password: str = ""
+    # PEM certificate chain and private key. Mailbox credentials are only
+    # accepted over TLS, so SMTP AUTH and IMAP LOGIN are refused without them.
+    tls_cert_file: str = ""
+    tls_key_file: str = ""
+
+    def tls_enabled(self) -> bool:
+        return bool(self.tls_cert_file and self.tls_key_file)
 
     class Config:
         env_file = ".env"
