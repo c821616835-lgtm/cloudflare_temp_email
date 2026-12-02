@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>mail html harness</title>
+</head>
+<body>
+    <script>
+        const params = new URLSearchParams(location.search);
+        if (params.get('case') === 'iframe') {
+            localStorage.setItem('useIframeShowMail', 'true');
+        } else {
+            localStorage.removeItem('useIframeShowMail');
+        }
+        localStorage.removeItem('preferShowTextMail');
+        localStorage.setItem('jwt', 'PLACEHOLDER_MAILBOX_TOKEN');
+        localStorage.setItem('userJwt', 'PLACEHOLDER_USER_SESSION');
+        localStorage.setItem('adminAuth', 'PLACEHOLDER_ADMIN_CREDENTIAL');
+        localStorage.setItem('auth', 'PLACEHOLDER_CUSTOM_AUTH');
+    </script>
+    <div id="app"></div>
+    <script type="module" src="./main.js"></script>
+</body>
+</html>
