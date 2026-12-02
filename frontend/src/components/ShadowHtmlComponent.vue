@@ -1,10 +1,11 @@
 <template>
-    <div v-if="useFallback" v-html="htmlContent"></div>
+    <div v-if="useFallback" v-html="safeHtmlContent"></div>
     <div v-else ref="shadowHost"></div>
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { sanitizeMailHtml } from '../utils/sanitize-html';
 
 const props = defineProps({
     htmlContent: {
@@ -12,6 +13,8 @@ const props = defineProps({
         required: true,
     },
 });
+
+const safeHtmlContent = computed(() => sanitizeMailHtml(props.htmlContent));
 
 const shadowHost = ref(null);
 let shadowRoot = null;
@@ -40,7 +43,7 @@ const renderShadowDom = () => {
 
         // Update content if Shadow DOM exists
         if (shadowRoot) {
-            shadowRoot.innerHTML = props.htmlContent;
+            shadowRoot.innerHTML = safeHtmlContent.value;
         }
     } catch (error) {
         console.error('Failed to render Shadow DOM, falling back to v-html:', error);
@@ -69,7 +72,7 @@ onBeforeUnmount(() => {
 });
 
 // Update Shadow DOM when htmlContent changes
-watch(() => props.htmlContent, () => {
+watch(safeHtmlContent, () => {
     renderShadowDom();
 }, { flush: 'post' });
 </script>
