@@ -46,6 +46,8 @@ const COMMANDS = [
     },
 ]
 
+const getTgUserId = (ctx: TgContext): number | undefined => ctx.state.tgUserId;
+
 export function newTelegramBot(c: Context<HonoCustomType>, token: string): Telegraf {
     const bot = new Telegraf(token);
     const botInfo = getJsonObjectValue<UserFromGetMe>(c.env.TG_BOT_INFO);
@@ -59,10 +61,13 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
             return;
         }
 
-        const userId = ctx?.message?.from?.id || ctx.callbackQuery?.message?.chat?.id;
-        if (!userId) {
-            return await ctx.reply("无法获取用户信息");
+        // In a private chat the chat id is the user id. Requiring both to match
+        // ensures mailbox data is only ever read for, and sent to, the same user.
+        const userId = ctx.from?.id;
+        if (!userId || userId !== ctx.chat.id) {
+            return;
         }
+        ctx.state.tgUserId = userId;
 
         const settings = await c.env.KV.get<TelegramSettings>(CONSTANTS.TG_KV_SETTINGS_KEY, "json");
         if (settings?.enableAllowList && settings?.enableAllowList
@@ -91,7 +96,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     });
 
     bot.command("new", async (ctx: TgContext) => {
-        const userId = ctx?.message?.from?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
@@ -113,7 +118,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     });
 
     bot.command("bind", async (ctx: TgContext) => {
-        const userId = ctx?.message?.from?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
@@ -134,7 +139,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     });
 
     bot.command("unbind", async (ctx: TgContext) => {
-        const userId = ctx?.message?.from?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
@@ -154,7 +159,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     })
 
     bot.command("delete", async (ctx: TgContext) => {
-        const userId = ctx?.message?.from?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
@@ -172,7 +177,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     });
 
     bot.command("address", async (ctx) => {
-        const userId = ctx?.message?.from?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
@@ -188,7 +193,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     });
 
     bot.command("cleaninvalidaddress", async (ctx: TgContext) => {
-        const userId = ctx?.message?.from?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
@@ -208,7 +213,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
     });
 
     const queryMail = async (ctx: TgContext, queryAddress: string, mailIndex: number, edit: boolean) => {
-        const userId = ctx?.message?.from?.id || ctx.callbackQuery?.message?.chat?.id;
+        const userId = getTgUserId(ctx);
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
