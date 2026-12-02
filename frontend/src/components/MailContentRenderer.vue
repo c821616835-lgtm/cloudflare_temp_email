@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { CloudDownloadRound, ReplyFilled, ForwardFilled, FullscreenRound } from '@vicons/material'
 import ShadowHtmlComponent from "./ShadowHtmlComponent.vue";
 import { getDownloadEmlUrl } from '../utils/email-parser';
+import { sanitizeMailHtml } from '../utils/sanitize-html';
 import { utcToLocalDate } from '../utils';
 import { useGlobalState } from '../store';
 
@@ -182,7 +183,8 @@ const handleSaveToS3 = async (filename, blob) => {
     <!-- 邮件内容 -->
     <div class="mail-content">
       <pre v-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-      <iframe v-else-if="useIframeShowMail" :srcdoc="mail.message" class="mail-iframe">
+      <iframe v-else-if="useIframeShowMail" sandbox="allow-popups allow-popups-to-escape-sandbox"
+        :srcdoc="sanitizeMailHtml(mail.message)" class="mail-iframe">
       </iframe>
       <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="mail.message" class="mail-html" />
     </div>
@@ -193,7 +195,8 @@ const handleSaveToS3 = async (filename, blob) => {
     <n-drawer-content :title="mail.subject" closable>
       <div class="fullscreen-mail-content">
         <pre v-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-        <iframe v-else-if="useIframeShowMail" :srcdoc="mail.message" class="mail-iframe">
+        <iframe v-else-if="useIframeShowMail" sandbox="allow-popups allow-popups-to-escape-sandbox"
+          :srcdoc="sanitizeMailHtml(mail.message)" class="mail-iframe">
         </iframe>
         <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="mail.message" class="mail-html" />
       </div>

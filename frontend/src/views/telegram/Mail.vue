@@ -5,6 +5,7 @@ import { useGlobalState } from '../../store'
 import { api } from '../../api'
 import { onMounted, watch } from 'vue';
 import { processItem } from '../../utils/email-parser'
+import { sanitizeMailHtml } from '../../utils/sanitize-html'
 import { utcToLocalDate } from '../../utils';
 
 const { telegramApp, loading, useUTCDate } = useGlobalState()
@@ -59,7 +60,8 @@ onMounted(async () => {
             <n-tag v-if="showEMailTo" type="info">
                 TO: {{ curMail.address }}
             </n-tag>
-            <iframe :srcdoc="curMail.message" style="margin-top: 10px;width: 100%; height: 100%;">
+            <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" :srcdoc="sanitizeMailHtml(curMail.message)"
+                style="margin-top: 10px;width: 100%; height: 100%;">
             </iframe>
         </n-card>
     </div>
