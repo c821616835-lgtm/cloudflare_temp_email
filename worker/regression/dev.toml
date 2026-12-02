@@ -1,0 +1,24 @@
+name = "transfer_token_tests"
+main = "harness.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = [ "nodejs_compat" ]
+
+[vars]
+# Obvious placeholder so the worker will boot. Not a deployed secret.
+JWT_SECRET = "test-jwt-secret"
+PREFIX = ""
+DEFAULT_DOMAINS = ["example.test"]
+DOMAINS = ["example.test"]
+ENABLE_USER_CREATE_EMAIL = "true"
+ENABLE_USER_DELETE_EMAIL = "true"
+ENABLE_AUTO_REPLY = "true"
+ENABLE_WEBHOOK = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "transfer-token-tests"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "00000000-0000-0000-0000-000000000002"
