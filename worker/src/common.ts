@@ -84,9 +84,13 @@ export async function updateAddressUpdatedAt(
 
 export const generateRandomPassword = (): string => {
     const charset = "abcdefghijklmnopqrstuvwxyz0123456789";
+    const limit = 256 - (256 % charset.length);
+    const buffer = new Uint8Array(1);
     let password = "";
-    for (let i = 0; i < 8; i++) {
-        password += charset.charAt(Math.floor(Math.random() * charset.length));
+    while (password.length < 8) {
+        crypto.getRandomValues(buffer);
+        if (buffer[0] >= limit) continue;
+        password += charset.charAt(buffer[0] % charset.length);
     }
     return password;
 }

@@ -28,6 +28,7 @@ export type LocaleMessages = {
     InvalidEmailOrPasswordMsg: string
     VerifyMailSenderNotSetMsg: string
     CodeAlreadySentMsg: string
+    TooManyVerifyRequestsMsg: string
     InvalidUserDefaultRoleMsg: string
     FailedUpdateUserDefaultRoleMsg: string
 

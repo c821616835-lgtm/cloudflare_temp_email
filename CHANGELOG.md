@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |用户| 邮箱验证码改为安全随机数生成并仅存储哈希, 每个验证码最多尝试 5 次, 按邮箱限制验证码发送与校验次数; 注册接口不再覆盖已有用户密码, 忘记密码改用新的 `/user_api/reset_password` 接口 (计数表会自动创建, 也可执行 `db/2026-12-02-patch.sql`)
 
 ## v1.0.6
 
