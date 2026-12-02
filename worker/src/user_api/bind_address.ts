@@ -249,14 +249,15 @@ const UserBindAddressModule = {
         } catch (e) {
             return c.text("Failed to unbind user", 500)
         }
-        // delete address
-        await c.env.DB.prepare(
-            `DELETE FROM address WHERE id = ? `
-        ).bind(address_id).run();
-        // new address
-        const { success: newAddressSuccess } = await c.env.DB.prepare(
-            `INSERT INTO address(name) VALUES(?)`
-        ).bind(address).run();
+        // recreate address in one transaction so the name is never free while its mail remains
+        const [, { success: newAddressSuccess }] = await c.env.DB.batch([
+            c.env.DB.prepare(
+                `DELETE FROM address WHERE id = ? AND name = ?`
+            ).bind(address_id, address),
+            c.env.DB.prepare(
+                `INSERT INTO address(name) VALUES(?)`
+            ).bind(address),
+        ]);
         if (!newAddressSuccess) {
             throw new Error("Failed to create address")
         }

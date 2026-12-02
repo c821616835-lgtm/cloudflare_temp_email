@@ -238,23 +238,29 @@ export const cleanup = async (
         throw new Error("Invalid cleanType or cleanDays")
     }
     console.log(`Cleanup ${cleanType} before ${cleanDays} days`);
+    const getCutoff = async () => await c.env.DB.prepare(
+        `SELECT datetime('now', ?) AS cutoff`
+    ).bind(`-${cleanDays} day`).first<string>("cutoff");
     switch (cleanType) {
         case "inactiveAddress":
             await batchDeleteAddressWithData(
                 c,
-                `updated_at < datetime('now', '-${cleanDays} day')`
+                `updated_at < ?`,
+                [await getCutoff()]
             )
             break;
         case "addressCreated":
             await batchDeleteAddressWithData(
                 c,
-                `created_at < datetime('now', '-${cleanDays} day')`
+                `created_at < ?`,
+                [await getCutoff()]
             )
             break;
         case "unboundAddress":
             await batchDeleteAddressWithData(
                 c,
-                `id NOT IN (SELECT address_id FROM users_address) AND created_at < datetime('now', '-${cleanDays} day')`
+                `id NOT IN (SELECT address_id FROM users_address) AND created_at < ?`,
+                [await getCutoff()]
             )
             break;
         case "mails":
@@ -282,32 +288,53 @@ export const cleanup = async (
 const batchDeleteAddressWithData = async (
     c: Context<HonoCustomType>,
     addressQueryCondition: string,
+    params: unknown[],
 ): Promise<boolean> => {
-    await c.env.DB.prepare(
-        `DELETE FROM raw_mails WHERE address IN ( ` +
-        `SELECT name FROM address WHERE ${addressQueryCondition})`
-    ).run();
-    await c.env.DB.prepare(
-        `DELETE FROM sendbox WHERE address IN ( ` +
-        `SELECT name FROM address WHERE ${addressQueryCondition})`
-    ).run();
-    await c.env.DB.prepare(
-        `DELETE FROM auto_reply_mails WHERE address IN ( ` +
-        `SELECT name FROM address WHERE ${addressQueryCondition})`
-    ).run();
-    await c.env.DB.prepare(
-        `DELETE FROM address_sender WHERE address IN ( ` +
-        `SELECT name FROM address WHERE ${addressQueryCondition})`
-    ).run();
-    await c.env.DB.prepare(
-        `DELETE FROM users_address WHERE address_id IN ( ` +
-        `SELECT id FROM address WHERE ${addressQueryCondition})`
-    ).run();
-    // delete address
-    await c.env.DB.prepare(`
-        DELETE FROM address WHERE ${addressQueryCondition}`
-    ).run();
+    // One transaction, address rows last: the name must never be free while its mail remains.
+    // The condition must not depend on 'now', or the address delete could match rows whose mail was kept.
+    const select = (column: string) => `SELECT ${column} FROM address WHERE ${addressQueryCondition}`;
+    await c.env.DB.batch([
+        c.env.DB.prepare(`DELETE FROM raw_mails WHERE address IN (${select("name")})`).bind(...params),
+        c.env.DB.prepare(`DELETE FROM sendbox WHERE address IN (${select("name")})`).bind(...params),
+        c.env.DB.prepare(`DELETE FROM auto_reply_mails WHERE address IN (${select("name")})`).bind(...params),
+        c.env.DB.prepare(`DELETE FROM address_sender WHERE address IN (${select("name")})`).bind(...params),
+        c.env.DB.prepare(`DELETE FROM users_address WHERE address_id IN (${select("id")})`).bind(...params),
+        c.env.DB.prepare(`DELETE FROM address WHERE ${addressQueryCondition}`).bind(...params),
+    ]);
     return true;
+}
+
+/**
+ * Deletes the address identified by the (address_id, address) pair together with
+ * every row stored under its name, in one transaction with the address row last.
+ * Each statement only acts while that exact pair still exists, so an address
+ * recreated under the same name is never touched.
+ * Returns false when the pair no longer exists.
+ */
+export const deleteAddressRows = async (
+    c: Context<HonoCustomType>,
+    address: string,
+    address_id: number | string,
+): Promise<boolean> => {
+    const guard = `EXISTS (SELECT 1 FROM address WHERE id = ? AND name = ?)`;
+    const results = await c.env.DB.batch([
+        c.env.DB.prepare(`DELETE FROM raw_mails WHERE address = ? AND ${guard}`)
+            .bind(address, address_id, address),
+        c.env.DB.prepare(`DELETE FROM sendbox WHERE address = ? AND ${guard}`)
+            .bind(address, address_id, address),
+        c.env.DB.prepare(`DELETE FROM auto_reply_mails WHERE address = ? AND ${guard}`)
+            .bind(address, address_id, address),
+        c.env.DB.prepare(`DELETE FROM address_sender WHERE address = ? AND ${guard}`)
+            .bind(address, address_id, address),
+        c.env.DB.prepare(`DELETE FROM users_address WHERE address_id = ? AND ${guard}`)
+            .bind(address_id, address_id, address),
+        c.env.DB.prepare(`DELETE FROM address WHERE id = ? AND name = ?`)
+            .bind(address_id, address),
+    ]);
+    if (!results.every((result) => result.success)) {
+        throw new Error("Failed to delete address")
+    }
+    return (results[results.length - 1].meta?.changes ?? 0) > 0;
 }
 
 
@@ -339,26 +366,8 @@ export const deleteAddressWithData = async (
     // unbind telegram
     await unbindTelegramByAddress(c, address);
     // delete address and related data
-    const { success: mailSuccess } = await c.env.DB.prepare(
-        `DELETE FROM raw_mails WHERE address = ? `
-    ).bind(address).run();
-    const { success: sendAccess } = await c.env.DB.prepare(
-        `DELETE FROM address_sender WHERE address = ? `
-    ).bind(address).run();
-    const { success: sendboxSuccess } = await c.env.DB.prepare(
-        `DELETE FROM sendbox WHERE address = ? `
-    ).bind(address).run();
-    const { success: addressSuccess } = await c.env.DB.prepare(
-        `DELETE FROM users_address WHERE address_id = ? `
-    ).bind(address_id).run();
-    const { success: autoReplySuccess } = await c.env.DB.prepare(
-        `DELETE FROM auto_reply_mails WHERE address = ? `
-    ).bind(address).run();
-    const { success } = await c.env.DB.prepare(
-        `DELETE FROM address WHERE name = ? `
-    ).bind(address).run();
-    if (!success || !mailSuccess || !sendboxSuccess || !addressSuccess || !sendAccess || !autoReplySuccess) {
-        throw new Error("Failed to delete address")
+    if (!await deleteAddressRows(c, address, address_id)) {
+        throw new Error("Can't find address");
     }
     return true;
 }
