@@ -5,6 +5,7 @@ import { bindTelegramAddress, jwtListToAddressData, tgUserNewAddress, unbindTele
 import { checkCfTurnstile } from "../utils";
 import { TelegramSettings } from "./settings";
 import i18n from "../i18n";
+import { isAddressBound } from "../common";
 
 const encoder = new TextEncoder();
 const TG_AUTH_TIMEOUT = 300;
@@ -143,10 +144,7 @@ async function getMail(c: Context<HonoCustomType>): Promise<Response> {
                 return c.text("无权查看此邮件", 403);
             }
             const address_id = addressIdMap[result?.address as string];
-            const db_address_id = await c.env.DB.prepare(
-                `SELECT id FROM address where id = ? `
-            ).bind(address_id).first("id");
-            if (!db_address_id) {
+            if (!await isAddressBound(c, result?.address as string, address_id)) {
                 return c.text("无权查看此邮件", 403);
             }
         }

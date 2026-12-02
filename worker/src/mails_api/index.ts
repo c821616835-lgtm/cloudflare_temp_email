@@ -2,7 +2,7 @@ import { Context, Hono } from 'hono'
 
 import i18n from '../i18n';
 import { getBooleanValue, getJsonSetting, checkCfTurnstile, getStringValue, getSplitStringListValue } from '../utils';
-import { newAddress, handleListQuery, deleteAddressWithData, getAddressPrefix, getAllowDomains, updateAddressUpdatedAt, generateRandomName } from '../common'
+import { newAddress, handleListQuery, deleteAddressWithData, getAddressPrefix, getAllowDomains, updateBoundAddressUpdatedAt, generateRandomName, ADDRESS_BOUND_SQL, isAddressBound, rejectAddressCredential } from '../common'
 import { CONSTANTS } from '../constants'
 import auto_reply from './auto_reply'
 import webhook_settings from './webhook_settings';
@@ -22,25 +22,32 @@ api.post('/api/attachment/put_url', s3_attachment.getSignedPutUrl)
 api.post('/api/attachment/get_url', s3_attachment.getSignedGetUrl)
 
 api.get('/api/mails', async (c) => {
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
     if (!address) {
         return c.json({ "error": "No address" }, 400)
     }
     const { limit, offset } = c.req.query();
-    if (Number.parseInt(offset) <= 0) await updateAddressUpdatedAt(c, address);
-    return await handleListQuery(c,
-        `SELECT * FROM raw_mails where address = ?`,
-        `SELECT count(*) as count FROM raw_mails where address = ?`,
-        [address], limit, offset
+    if (Number.parseInt(offset) <= 0) await updateBoundAddressUpdatedAt(c, address, address_id);
+    const res = await handleListQuery(c,
+        `SELECT * FROM raw_mails where address = ? AND ${ADDRESS_BOUND_SQL}`,
+        `SELECT count(*) as count FROM raw_mails where address = ? AND ${ADDRESS_BOUND_SQL}`,
+        [address, address_id, address], limit, offset
     );
+    if (!await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
+    }
+    return res;
 })
 
 api.get('/api/mail/:mail_id', async (c) => {
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
     const { mail_id } = c.req.param();
     const result = await c.env.DB.prepare(
-        `SELECT * FROM raw_mails where id = ? and address = ?`
-    ).bind(mail_id, address).first();
+        `SELECT * FROM raw_mails where id = ? and address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(mail_id, address, address_id, address).first();
+    if (!await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
+    }
     return c.json(result);
 })
 
@@ -50,12 +57,15 @@ api.delete('/api/mails/:id', async (c) => {
     if (!getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL)) {
         return c.text(msgs.UserDeleteEmailDisabledMsg, 403)
     }
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
     const { id } = c.req.param();
     // TODO: add toLowerCase() to handle old data
-    const { success } = await c.env.DB.prepare(
-        `DELETE FROM raw_mails WHERE address = ? and id = ? `
-    ).bind(address.toLowerCase(), id).run();
+    const { success, meta } = await c.env.DB.prepare(
+        `DELETE FROM raw_mails WHERE address = ? and id = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address.toLowerCase(), id, address_id, address).run();
+    if (!meta?.changes && !await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
+    }
     return c.json({
         success: success
     })
@@ -64,41 +74,17 @@ api.delete('/api/mails/:id', async (c) => {
 api.get('/api/settings', async (c) => {
     const { address, address_id } = c.get("jwtPayload")
     const user_role = c.get("userRolePayload")
-    const lang = c.get("lang") || c.env.DEFAULT_LANG;
-    const msgs = i18n.getMessages(lang);
-    if (address_id && address_id > 0) {
-        try {
-            const db_address_id = await c.env.DB.prepare(
-                `SELECT id FROM address where id = ? `
-            ).bind(address_id).first("id");
-            if (!db_address_id) {
-                return c.text(msgs.InvalidAddressMsg, 400)
-            }
-        } catch (error) {
-            return c.text(msgs.InvalidAddressMsg, 400)
-        }
-    }
-    // check address id
-    try {
-        if (!address_id) {
-            const db_address_id = await c.env.DB.prepare(
-                `SELECT id FROM address where name = ? `
-            ).bind(address).first("id");
-            if (!db_address_id) {
-                return c.text(msgs.InvalidAddressMsg, 400)
-            }
-        }
-    } catch (error) {
-        return c.text(msgs.InvalidAddressMsg, 400)
-    }
 
-    await updateAddressUpdatedAt(c, address);
+    await updateBoundAddressUpdatedAt(c, address, address_id);
 
     const no_limit_roles = getSplitStringListValue(c.env.NO_LIMIT_SEND_ROLE);
     const is_no_limit_send_balance = user_role && no_limit_roles.includes(user_role);
     const balance = is_no_limit_send_balance ? 99999 : await c.env.DB.prepare(
-        `SELECT balance FROM address_sender where address = ? and enabled = 1`
-    ).bind(address).first("balance");
+        `SELECT balance FROM address_sender where address = ? and enabled = 1 AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).first("balance");
+    if (!await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
+    }
     return c.json({
         address: address,
         send_balance: balance || 0,
@@ -158,7 +144,18 @@ api.post('/api/new_address', async (c) => {
 
 api.delete('/api/delete_address', async (c) => {
     const { address, address_id } = c.get("jwtPayload")
-    const success = await deleteAddressWithData(c, address, address_id);
+    if (!address || !address_id) {
+        return rejectAddressCredential(c);
+    }
+    let success = false;
+    try {
+        success = await deleteAddressWithData(c, address, address_id);
+    } catch (e) {
+        if (!await isAddressBound(c, address, address_id)) {
+            return rejectAddressCredential(c);
+        }
+        throw e;
+    }
     return c.json({
         success: success
     })
@@ -170,12 +167,15 @@ api.delete('/api/clear_inbox', async (c) => {
     if (!getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL)) {
         return c.text(msgs.UserDeleteEmailDisabledMsg, 403)
     }
-    const { address } = c.get("jwtPayload")
-    const { success } = await c.env.DB.prepare(
-        `DELETE FROM raw_mails WHERE address = ?`
-    ).bind(address).run();
+    const { address, address_id } = c.get("jwtPayload")
+    const { success, meta } = await c.env.DB.prepare(
+        `DELETE FROM raw_mails WHERE address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).run();
     if (!success) {
         return c.text("Failed to clear inbox", 500)
+    }
+    if (!meta?.changes && !await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
     }
     return c.json({
         success: success
@@ -188,12 +188,15 @@ api.delete('/api/clear_sent_items', async (c) => {
     if (!getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL)) {
         return c.text(msgs.UserDeleteEmailDisabledMsg, 403)
     }
-    const { address } = c.get("jwtPayload")
-    const { success } = await c.env.DB.prepare(
-        `DELETE FROM sendbox WHERE address = ?`
-    ).bind(address).run();
+    const { address, address_id } = c.get("jwtPayload")
+    const { success, meta } = await c.env.DB.prepare(
+        `DELETE FROM sendbox WHERE address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).run();
     if (!success) {
         return c.text("Failed to clear sent items", 500)
+    }
+    if (!meta?.changes && !await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
     }
     return c.json({
         success: success

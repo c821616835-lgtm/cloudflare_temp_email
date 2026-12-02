@@ -6,7 +6,7 @@ import { getJsonSetting } from "../utils"
 import { CONSTANTS } from "../constants";
 import { unbindTelegramByAddress } from '../telegram_api/common';
 import i18n from '../i18n';
-import { updateAddressUpdatedAt, commonGetUserRole } from '../common';
+import { commonGetUserRole } from '../common';
 
 const getMaxAddressCount = async (
     c: Context<HonoCustomType>,
@@ -25,20 +25,28 @@ const getMaxAddressCount = async (
 const UserBindAddressModule = {
     bind: async (c: Context<HonoCustomType>) => {
         const { user_id } = c.get("userPayload");
-        const { address_id } = c.get("jwtPayload");
-        return await UserBindAddressModule.bindByID(c, user_id, address_id)
+        const { address, address_id } = c.get("jwtPayload");
+        if (!address) {
+            return c.text("No address or user token", 400)
+        }
+        return await UserBindAddressModule.bindByID(c, user_id, address_id, address)
     },
     bindByID: async (
         c: Context<HonoCustomType>,
-        user_id: number | string, address_id: number | string
+        user_id: number | string, address_id: number | string,
+        address?: string
     ) => {
         if (!address_id || !user_id) {
             return c.text("No address or user token", 400)
         }
         // check if address exists
-        const db_address_id = await c.env.DB.prepare(
-            `SELECT id FROM address where id = ?`
-        ).bind(address_id).first("id");
+        const db_address_id = address === undefined
+            ? await c.env.DB.prepare(
+                `SELECT id FROM address where id = ?`
+            ).bind(address_id).first("id")
+            : await c.env.DB.prepare(
+                `SELECT id FROM address where id = ? AND name = ?`
+            ).bind(address_id, address).first("id");
         if (!db_address_id) {
             return c.text("Address not found", 400)
         }
@@ -71,11 +79,19 @@ const UserBindAddressModule = {
         }
         // bind
         try {
-            const { success } = await c.env.DB.prepare(
-                `INSERT INTO users_address (user_id, address_id) VALUES (?, ?)`
-            ).bind(user_id, address_id).run();
+            const { success, meta } = address === undefined
+                ? await c.env.DB.prepare(
+                    `INSERT INTO users_address (user_id, address_id) VALUES (?, ?)`
+                ).bind(user_id, address_id).run()
+                : await c.env.DB.prepare(
+                    `INSERT INTO users_address (user_id, address_id)`
+                    + ` SELECT ?, id FROM address WHERE id = ? AND name = ?`
+                ).bind(user_id, address_id, address).run();
             if (!success) {
                 return c.text("Failed to bind", 500)
+            }
+            if (!meta?.changes) {
+                return c.text("Address not found", 400)
             }
         } catch (e) {
             const error = e as Error;
@@ -181,12 +197,17 @@ const UserBindAddressModule = {
             return c.text("Address not binded", 400)
         }
         // generate jwt
-        const name = await c.env.DB.prepare(
-            `SELECT name FROM address WHERE id = ? `
-        ).bind(address_id).first("name");
+        const db_address = await c.env.DB.prepare(
+            `SELECT a.id, a.name FROM address a`
+            + ` JOIN users_address ua ON ua.address_id = a.id`
+            + ` WHERE a.id = ? AND ua.user_id = ?`
+        ).bind(address_id, user_id).first<{ id: number, name: string }>();
+        if (!db_address) {
+            return c.text("Address not binded", 400)
+        }
         const jwt = await Jwt.sign({
-            address: name,
-            address_id: address_id
+            address: db_address.name,
+            address_id: db_address.id
         }, c.env.JWT_SECRET, "HS256")
         return c.json({
             jwt: jwt
@@ -240,27 +261,32 @@ const UserBindAddressModule = {
         await unbindTelegramByAddress(c, address);
         // unbind user address
         try {
-            const { success } = await c.env.DB.prepare(
+            const { success, meta } = await c.env.DB.prepare(
                 `DELETE FROM users_address where user_id = ? and address_id = ?`
             ).bind(user_id, address_id).run();
             if (!success) {
                 return c.text("Failed to unbind", 500)
             }
+            if (!meta?.changes) {
+                return c.text("Address not binded", 400)
+            }
         } catch (e) {
             return c.text("Failed to unbind user", 500)
         }
-        // delete address
-        await c.env.DB.prepare(
-            `DELETE FROM address WHERE id = ? `
-        ).bind(address_id).run();
-        // new address
-        const { success: newAddressSuccess } = await c.env.DB.prepare(
-            `INSERT INTO address(name) VALUES(?)`
-        ).bind(address).run();
-        if (!newAddressSuccess) {
-            throw new Error("Failed to create address")
+        // Move the address to an id above every current one, in one statement, so
+        // credentials issued for the old id no longer match the row. The previous
+        // owner's address password is cleared with it.
+        const { success: moveSuccess, meta: moveMeta } = await c.env.DB.prepare(
+            `UPDATE address SET id = (SELECT MAX(id) FROM address) + 1,`
+            + ` password = NULL, created_at = datetime('now'), updated_at = datetime('now')`
+            + ` WHERE id = ? AND name = ?`
+        ).bind(address_id, address).run();
+        if (!moveSuccess || !moveMeta?.changes) {
+            throw new Error("Failed to transfer address")
         }
-        await updateAddressUpdatedAt(c, address);
+        if (c.env.KV) {
+            await c.env.KV.delete(`${CONSTANTS.WEBHOOK_KV_USER_SETTINGS_KEY}:${address}`);
+        }
         // find new address id
         const new_address_id = await c.env.DB.prepare(
             `SELECT id FROM address WHERE name = ?`

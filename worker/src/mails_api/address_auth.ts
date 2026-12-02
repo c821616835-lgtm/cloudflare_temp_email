@@ -25,12 +25,15 @@ export default {
         }
 
         // 更新密码
-        const { success } = await c.env.DB.prepare(
-            `UPDATE address SET password = ?, updated_at = datetime('now') WHERE id = ?`
-        ).bind(new_password, address_id).run();
+        const { success, meta } = await c.env.DB.prepare(
+            `UPDATE address SET password = ?, updated_at = datetime('now') WHERE id = ? AND name = ?`
+        ).bind(new_password, address_id, address).run();
 
         if (!success) {
             return c.text(msgs.FailedUpdatePasswordMsg, 500);
+        }
+        if (!meta?.changes) {
+            return c.text(msgs.InvalidAddressTokenMsg, 400);
         }
 
         return c.json({ success: true });

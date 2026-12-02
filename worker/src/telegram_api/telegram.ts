@@ -7,7 +7,7 @@ import { CONSTANTS } from "../constants";
 import { getDomains, getJsonObjectValue, getStringValue } from '../utils';
 import { TelegramSettings } from "./settings";
 import { bindTelegramAddress, deleteTelegramAddress, jwtListToAddressData, tgUserNewAddress, unbindTelegramAddress, unbindTelegramByAddress } from "./common";
-import { commonParseMail } from "../common";
+import { ADDRESS_BOUND_SQL, commonParseMail, isAddressBound } from "../common";
 import { UserFromGetMe } from "telegraf/types";
 
 
@@ -221,18 +221,15 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
             return await ctx.reply(`未绑定此地址 ${queryAddress}`);
         }
         const address_id = addressIdMap[queryAddress];
-        const db_address_id = await c.env.DB.prepare(
-            `SELECT id FROM address where id = ? `
-        ).bind(address_id).first("id");
-        if (!db_address_id) {
-            return await ctx.reply("无效地址");
-        }
         const { raw, id: mailId, created_at } = await c.env.DB.prepare(
-            `SELECT * FROM raw_mails where address = ? `
+            `SELECT * FROM raw_mails where address = ? AND ${ADDRESS_BOUND_SQL}`
             + ` order by id desc limit 1 offset ?`
         ).bind(
-            queryAddress, mailIndex
+            queryAddress, address_id, queryAddress, mailIndex
         ).first<{ raw: string, id: string, created_at: string }>() || {};
+        if (!await isAddressBound(c, queryAddress, address_id)) {
+            return await ctx.reply("无效地址");
+        }
         const { mail } = raw ? await parseMail({ rawEmail: raw }, queryAddress, created_at) : { mail: "已经没有邮件了" };
         const settings = await c.env.KV.get<TelegramSettings>(CONSTANTS.TG_KV_SETTINGS_KEY, "json");
         const miniAppButtons = []
@@ -335,7 +332,15 @@ export async function sendMailToTelegram(
     if (!c.env.TELEGRAM_BOT_TOKEN || !c.env.KV) {
         return;
     }
-    const userId = await c.env.KV.get(`${CONSTANTS.TG_KV_PREFIX}:${address}`);
+    let userId = await c.env.KV.get(`${CONSTANTS.TG_KV_PREFIX}:${address}`);
+    if (userId) {
+        // the push mapping is only honored while the user holds a credential for the current address row
+        const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+        const { addressIdMap } = await jwtListToAddressData(c, jwtList);
+        if (!(address in addressIdMap)) {
+            userId = null;
+        }
+    }
     const { mail } = await parseMail(parsedEmailContext, address, new Date().toUTCString());
     if (!mail) {
         return;

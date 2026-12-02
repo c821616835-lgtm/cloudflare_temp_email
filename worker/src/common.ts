@@ -5,6 +5,7 @@ import { getBooleanValue, getDomains, getStringValue, getIntValue, getUserRoles,
 import { unbindTelegramByAddress } from './telegram_api/common';
 import { CONSTANTS } from './constants';
 import { AdminWebhookSettings, WebhookMail, WebhookSettings } from './models';
+import i18n from './i18n';
 
 const DEFAULT_NAME_REGEX = /[^a-z0-9]/g;
 
@@ -63,6 +64,47 @@ const getNameRegex = (c: Context<HonoCustomType>): RegExp => {
         console.error("Failed to get address regex", e);
     }
     return DEFAULT_NAME_REGEX;
+}
+
+// A mailbox credential names one address row by id and name. Transfer moves the
+// name to a new row id, so name-keyed statements made with a credential must also
+// require that row in the same statement. Bind as (address_id, address).
+export const ADDRESS_BOUND_SQL = `EXISTS (SELECT 1 FROM address WHERE id = ? AND name = ?)`;
+
+export const isAddressBound = async (
+    c: Context<HonoCustomType>,
+    address: string | undefined | null,
+    address_id: number | string | undefined | null
+): Promise<boolean> => {
+    if (!address || !address_id) {
+        return false;
+    }
+    const db_address_id = await c.env.DB.prepare(
+        `SELECT id FROM address WHERE id = ? AND name = ?`
+    ).bind(address_id, address).first("id");
+    return !!db_address_id;
+}
+
+export const rejectAddressCredential = (c: Context<HonoCustomType>): Response => {
+    const msgs = i18n.getMessagesbyContext(c);
+    return c.text(msgs.InvalidAddressMsg, 400)
+}
+
+export async function updateBoundAddressUpdatedAt(
+    c: Context<HonoCustomType>,
+    address: string | undefined | null,
+    address_id: number | string | undefined | null
+): Promise<void> {
+    if (!address || !address_id) {
+        return;
+    }
+    try {
+        await c.env.DB.prepare(
+            `UPDATE address SET updated_at = datetime('now') where id = ? and name = ?`
+        ).bind(address_id, address).run();
+    } catch (e) {
+        console.warn("Failed to update address updated_at", e);
+    }
 }
 
 export async function updateAddressUpdatedAt(
@@ -338,34 +380,37 @@ export const deleteAddressWithData = async (
     }
     // unbind telegram
     await unbindTelegramByAddress(c, address);
-    // delete address and related data
+    // delete address and related data, only while the resolved row still owns the name
     const { success: mailSuccess } = await c.env.DB.prepare(
-        `DELETE FROM raw_mails WHERE address = ? `
-    ).bind(address).run();
+        `DELETE FROM raw_mails WHERE address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).run();
     const { success: sendAccess } = await c.env.DB.prepare(
-        `DELETE FROM address_sender WHERE address = ? `
-    ).bind(address).run();
+        `DELETE FROM address_sender WHERE address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).run();
     const { success: sendboxSuccess } = await c.env.DB.prepare(
-        `DELETE FROM sendbox WHERE address = ? `
-    ).bind(address).run();
+        `DELETE FROM sendbox WHERE address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).run();
     const { success: addressSuccess } = await c.env.DB.prepare(
         `DELETE FROM users_address WHERE address_id = ? `
     ).bind(address_id).run();
     const { success: autoReplySuccess } = await c.env.DB.prepare(
-        `DELETE FROM auto_reply_mails WHERE address = ? `
-    ).bind(address).run();
-    const { success } = await c.env.DB.prepare(
-        `DELETE FROM address WHERE name = ? `
-    ).bind(address).run();
+        `DELETE FROM auto_reply_mails WHERE address = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, address_id, address).run();
+    const { success, meta } = await c.env.DB.prepare(
+        `DELETE FROM address WHERE id = ? AND name = ? `
+    ).bind(address_id, address).run();
     if (!success || !mailSuccess || !sendboxSuccess || !addressSuccess || !sendAccess || !autoReplySuccess) {
         throw new Error("Failed to delete address")
+    }
+    if (!meta?.changes) {
+        throw new Error("Can't find address");
     }
     return true;
 }
 
 export const handleListQuery = async (
     c: Context<HonoCustomType>,
-    query: string, countQuery: string, params: string[],
+    query: string, countQuery: string, params: (string | number)[],
     limit: string | number | undefined | null,
     offset: string | number | undefined | null
 ): Promise<Response> => {
@@ -524,7 +569,10 @@ export async function triggerWebhook(
         const settings = await c.env.KV.get<WebhookSettings>(
             `${CONSTANTS.WEBHOOK_KV_USER_SETTINGS_KEY}:${address}`, "json"
         );
-        if (settings?.enabled) {
+        if (settings?.enabled && (
+            settings.address_id === undefined
+            || await isAddressBound(c, address, settings.address_id)
+        )) {
             webhookList.push(settings)
         }
     }

@@ -132,6 +132,8 @@ export class WebhookSettings {
         "parsedText": "${parsedText}",
         "parsedHtml": "${parsedHtml}",
     }, null, 2)
+    // address row that saved user mail settings; absent on settings saved before it was recorded
+    address_id?: number | string
 }
 
 export type UserOauth2Settings = {

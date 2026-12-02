@@ -8,25 +8,30 @@ import i18n from '../i18n';
 import { CONSTANTS } from '../constants'
 import { getJsonSetting, getDomains, getIntValue, getBooleanValue, getStringValue, getJsonObjectValue, getSplitStringListValue } from '../utils';
 import { GeoData } from '../models'
-import { handleListQuery } from '../common'
+import { ADDRESS_BOUND_SQL, handleListQuery, isAddressBound, rejectAddressCredential } from '../common'
 
 
 export const api = new Hono<HonoCustomType>()
 
 api.post('/api/requset_send_mail_access', async (c) => {
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
     if (!address) {
         return c.text("No address", 400)
     }
     try {
         const default_balance = getIntValue(c.env.DEFAULT_SEND_BALANCE, 0);
-        const { success } = await c.env.DB.prepare(
-            `INSERT INTO address_sender (address, balance, enabled) VALUES (?, ?, ?)`
+        const { success, meta } = await c.env.DB.prepare(
+            `INSERT INTO address_sender (address, balance, enabled)`
+            + ` SELECT ?, ?, ? WHERE ${ADDRESS_BOUND_SQL}`
         ).bind(
-            address, default_balance, default_balance > 0 ? 1 : 0
+            address, default_balance, default_balance > 0 ? 1 : 0,
+            address_id, address
         ).run();
         if (!success) {
             return c.text("Failed to request send mail access", 500)
+        }
+        if (!meta?.changes) {
+            return rejectAddressCredential(c);
         }
     } catch (e) {
         const message = (e as Error).message;
@@ -123,12 +128,17 @@ export const sendMail = async (
         subject: string, content: string, is_html: boolean
     },
     options?: {
-        isAdmin?: boolean
+        isAdmin?: boolean,
+        // set when sending with a mailbox credential: the address row it was issued for
+        addressId?: number | string
     }
 ): Promise<void> => {
     if (!address) {
         throw new Error("No address")
     }
+    const addressId = options?.addressId;
+    const boundSql = addressId !== undefined ? ` AND ${ADDRESS_BOUND_SQL}` : "";
+    const boundParams = addressId !== undefined ? [addressId, address] : [];
     // check domain
     const mailDomain = address.split("@")[1];
     const domains = getDomains(c);
@@ -147,8 +157,8 @@ export const sendMail = async (
         // check permission
         const balance = await c.env.DB.prepare(
             `SELECT balance FROM address_sender
-            where address = ? and enabled = 1`
-        ).bind(address).first<number>("balance");
+            where address = ? and enabled = 1${boundSql}`
+        ).bind(address, ...boundParams).first<number>("balance");
         if (!balance || balance <= 0) {
             throw new Error("No balance")
         }
@@ -170,6 +180,9 @@ export const sendMail = async (
     }
     if (!content) {
         throw new Error("Content is empty")
+    }
+    if (addressId !== undefined && !await isAddressBound(c, address, addressId)) {
+        throw new Error("Invalid address credential")
     }
 
     // send to verified address list, do not update balance
@@ -211,8 +224,8 @@ export const sendMail = async (
     if (!sendByVerifiedAddressList && needCheckBalance) {
         try {
             const { success } = await c.env.DB.prepare(
-                `UPDATE address_sender SET balance = balance - 1 where address = ?`
-            ).bind(address).run();
+                `UPDATE address_sender SET balance = balance - 1 where address = ?${boundSql}`
+            ).bind(address, ...boundParams).run();
             if (!success) {
                 console.warn(`Failed to update balance for ${address}`);
             }
@@ -230,8 +243,8 @@ export const sendMail = async (
             geoData: geoData,
         };
         const { success: success2 } = await c.env.DB.prepare(
-            `INSERT INTO sendbox (address, raw) VALUES (?, ?)`
-        ).bind(address, JSON.stringify(body)).run();
+            `INSERT INTO sendbox (address, raw) SELECT ?, ? WHERE 1 = 1${boundSql}`
+        ).bind(address, JSON.stringify(body), ...boundParams).run();
         if (!success2) {
             console.warn(`Failed to save to sendbox for ${address}`);
         }
@@ -241,10 +254,13 @@ export const sendMail = async (
 }
 
 api.post('/api/send_mail', async (c) => {
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
+    if (!address || !address_id) {
+        return rejectAddressCredential(c);
+    }
     const reqJson = await c.req.json();
     try {
-        await sendMail(c, address, reqJson);
+        await sendMail(c, address, reqJson, { addressId: address_id });
     } catch (e) {
         console.error("Failed to send mail", e);
         return c.text(`Failed to send mail ${(e as Error).message}`, 400)
@@ -255,12 +271,15 @@ api.post('/api/send_mail', async (c) => {
 api.post('/external/api/send_mail', async (c) => {
     const { token } = await c.req.json();
     try {
-        const { address } = await Jwt.verify(token, c.env.JWT_SECRET, "HS256");
+        const { address, address_id } = await Jwt.verify(token, c.env.JWT_SECRET, "HS256");
         if (!address) {
             return c.text("No address", 400)
         }
+        if (!address_id || !await isAddressBound(c, address as string, address_id as number)) {
+            return rejectAddressCredential(c);
+        }
         const reqJson = await c.req.json();
-        await sendMail(c, address as string, reqJson);
+        await sendMail(c, address as string, reqJson, { addressId: address_id as number });
         return c.json({ status: "ok" })
     } catch (e) {
         console.error("Failed to send mail", e);
@@ -270,22 +289,26 @@ api.post('/external/api/send_mail', async (c) => {
 
 export const getSendbox = async (
     c: Context<HonoCustomType>,
-    address: string, limit: string, offset: string
+    address: string, address_id: number, limit: string, offset: string
 ): Promise<Response> => {
     if (!address) {
         return c.json({ "error": "No address" }, 400)
     }
-    return await handleListQuery(c,
-        `SELECT * FROM sendbox where address = ? `,
-        `SELECT count(*) as count FROM sendbox where address = ? `,
-        [address], limit, offset
+    const res = await handleListQuery(c,
+        `SELECT * FROM sendbox where address = ? AND ${ADDRESS_BOUND_SQL}`,
+        `SELECT count(*) as count FROM sendbox where address = ? AND ${ADDRESS_BOUND_SQL}`,
+        [address, address_id, address], limit, offset
     );
+    if (!await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
+    }
+    return res;
 }
 
 api.get('/api/sendbox', async (c) => {
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
     const { limit, offset } = c.req.query();
-    return getSendbox(c, address, limit, offset);
+    return getSendbox(c, address, address_id, limit, offset);
 })
 
 api.delete('/api/sendbox/:id', async (c) => {
@@ -294,11 +317,14 @@ api.delete('/api/sendbox/:id', async (c) => {
     if (!getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL)) {
         return c.text(msgs.UserDeleteEmailDisabledMsg, 403)
     }
-    const { address } = c.get("jwtPayload")
+    const { address, address_id } = c.get("jwtPayload")
     const { id } = c.req.param();
-    const { success } = await c.env.DB.prepare(
-        `DELETE FROM sendbox WHERE address = ? and id = ? `
-    ).bind(address, id).run();
+    const { success, meta } = await c.env.DB.prepare(
+        `DELETE FROM sendbox WHERE address = ? and id = ? AND ${ADDRESS_BOUND_SQL}`
+    ).bind(address, id, address_id, address).run();
+    if (!meta?.changes && !await isAddressBound(c, address, address_id)) {
+        return rejectAddressCredential(c);
+    }
     return c.json({
         success: success
     })

@@ -15,6 +15,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { isAddressBound, rejectAddressCredential } from './common';
 
 const API_PATHS = [
 	"/api/",
@@ -181,6 +182,20 @@ app.use('/api/*', async (c, next) => {
 		const msgs = i18n.getMessages(lang);
 		return c.text(msgs.InvalidAddressCredentialMsg, 401)
 	}
+});
+// address credential must still name the address row it was issued for
+app.use('/api/*', async (c, next) => {
+	if (c.req.path.startsWith("/api/new_address")
+		|| c.req.path.startsWith("/api/address_login")
+	) {
+		await next();
+		return;
+	}
+	const { address, address_id } = c.get("jwtPayload") || {};
+	if (!await isAddressBound(c, address, address_id)) {
+		return rejectAddressCredential(c);
+	}
+	await next();
 });
 // user_api auth
 app.use('/user_api/*', async (c, next) => {
