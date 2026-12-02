@@ -1,0 +1,22 @@
+{
+  "name": "security-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Regression tests for unsanitized HTML in the sent-mail view.",
+  "scripts": {
+    "pretest": "node ./node_modules/esbuild/install.js",
+    "test": "tsx sendbox-xss.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "packageManager": "pnpm@10.10.0",
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.49.1",
+    "tsx": "4.20.6"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
+  }
+}
