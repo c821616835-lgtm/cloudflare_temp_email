@@ -1,9 +1,10 @@
 <script setup>
-import { ref } from "vue";
+import { ref, computed } from "vue";
 import { useI18n } from 'vue-i18n'
 import { CloudDownloadRound, ReplyFilled, ForwardFilled, FullscreenRound } from '@vicons/material'
 import ShadowHtmlComponent from "./ShadowHtmlComponent.vue";
 import { getDownloadEmlUrl } from '../utils/email-parser';
+import { sanitizeMailHtml, MAIL_IFRAME_SANDBOX } from '../utils/sanitize-html';
 import { utcToLocalDate } from '../utils';
 import { useGlobalState } from '../store';
 
@@ -79,6 +80,8 @@ const props = defineProps({
     default: () => { }
   }
 });
+
+const safeMessage = computed(() => sanitizeMailHtml(props.mail.message));
 
 const showTextMail = ref(preferShowTextMail.value);
 const showAttachments = ref(false);
@@ -182,9 +185,9 @@ const handleSaveToS3 = async (filename, blob) => {
     <!-- 邮件内容 -->
     <div class="mail-content">
       <pre v-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-      <iframe v-else-if="useIframeShowMail" :srcdoc="mail.message" class="mail-iframe">
+      <iframe v-else-if="useIframeShowMail" :srcdoc="safeMessage" :sandbox="MAIL_IFRAME_SANDBOX" class="mail-iframe">
       </iframe>
-      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="mail.message" class="mail-html" />
+      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="safeMessage" class="mail-html" />
     </div>
   </div>
 
@@ -193,9 +196,9 @@ const handleSaveToS3 = async (filename, blob) => {
     <n-drawer-content :title="mail.subject" closable>
       <div class="fullscreen-mail-content">
         <pre v-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-        <iframe v-else-if="useIframeShowMail" :srcdoc="mail.message" class="mail-iframe">
+        <iframe v-else-if="useIframeShowMail" :srcdoc="safeMessage" :sandbox="MAIL_IFRAME_SANDBOX" class="mail-iframe">
         </iframe>
-        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="mail.message" class="mail-html" />
+        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="safeMessage" class="mail-html" />
       </div>
     </n-drawer-content>
   </n-drawer>

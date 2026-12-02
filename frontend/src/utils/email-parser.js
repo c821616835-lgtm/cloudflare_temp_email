@@ -1,8 +1,24 @@
 import PostalMime from 'postal-mime';
+import { textToHtml } from './sanitize-html';
 
 function humanFileSize(size) {
     const i = size === 0 ? 0 : Math.floor(Math.log(size) / Math.log(1024));
     return parseFloat((size / Math.pow(1024, i)).toFixed(2)) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][i];
+}
+
+// Inline images use data: URLs so they also load in sandboxed (opaque origin) iframes,
+// which cannot read this origin's blob: URLs.
+function inlineContentUrl(content, contentType, blobUrl) {
+    const mimeType = (contentType || '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/[a-z0-9.+-]+$/.test(mimeType) || !content) {
+        return blobUrl;
+    }
+    const bytes = content instanceof Uint8Array ? content : new Uint8Array(content);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return `data:${mimeType};base64,${btoa(binary)}`;
 }
 
 export async function processItem(item) {
@@ -13,7 +29,7 @@ export async function processItem(item) {
         const parsedEmail = parse_message(item.raw);
         item.source = parsedEmail.sender || item.source;
         item.subject = parsedEmail.subject || '';
-        item.message = parsedEmail.body_html || parsedEmail.text || '';
+        item.message = parsedEmail.body_html || textToHtml(parsedEmail.text);
         item.text = parsedEmail.text || '';
         item.attachments = parsedEmail.attachments?.map((a_item) => {
             const blob = new Blob(
@@ -22,7 +38,10 @@ export async function processItem(item) {
             );
             const blob_url = URL.createObjectURL(blob);
             if (a_item.content_id && a_item.content_id.length > 0) {
-                item.message = item.message.replace(`cid:${a_item.content_id}`, blob_url);
+                item.message = item.message.replace(
+                    `cid:${a_item.content_id}`,
+                    inlineContentUrl(a_item.content, a_item.content_type, blob_url)
+                );
             }
             return {
                 id: a_item.content_id || Math.random().toString(36).substring(2, 15),
@@ -47,7 +66,7 @@ export async function processItem(item) {
             item.source = `${parsedEmail.from.name} <${parsedEmail.from.address}>`;
         }
         item.subject = parsedEmail.subject || 'No Subject';
-        item.message = parsedEmail.html || parsedEmail.text || item.raw;
+        item.message = parsedEmail.html || textToHtml(parsedEmail.text || item.raw);
         item.text = parsedEmail.text || '';
         item.attachments = parsedEmail.attachments?.map((a_item) => {
             const blob = new Blob(
@@ -56,7 +75,10 @@ export async function processItem(item) {
             );
             const blob_url = URL.createObjectURL(blob)
             if (a_item.contentId && a_item.contentId.length > 0) {
-                item.message = item.message.replace(`cid:${a_item.contentId}`, blob_url);
+                item.message = item.message.replace(
+                    `cid:${a_item.contentId}`,
+                    inlineContentUrl(a_item.content, a_item.mimeType, blob_url)
+                );
             }
             return {
                 id: a_item.contentId || Math.random().toString(36).substring(2, 15),
@@ -70,7 +92,7 @@ export async function processItem(item) {
         console.log('Error parsing email with PostalMime');
         console.error(error);
         item.subject = 'No Subject';
-        item.message = item.raw;
+        item.message = textToHtml(item.raw);
     }
     return item;
 }

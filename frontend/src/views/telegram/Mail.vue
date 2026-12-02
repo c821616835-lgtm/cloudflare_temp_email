@@ -3,14 +3,16 @@ import { useRoute } from 'vue-router'
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api'
-import { onMounted, watch } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import { processItem } from '../../utils/email-parser'
 import { utcToLocalDate } from '../../utils';
+import { sanitizeMailHtml, MAIL_IFRAME_SANDBOX } from '../../utils/sanitize-html';
 
 const { telegramApp, loading, useUTCDate } = useGlobalState()
 const route = useRoute()
 
 const curMail = ref({});
+const safeMessage = computed(() => sanitizeMailHtml(curMail.value.message));
 
 watch(telegramApp, async () => {
     if (telegramApp.value.initData) {
@@ -59,7 +61,7 @@ onMounted(async () => {
             <n-tag v-if="showEMailTo" type="info">
                 TO: {{ curMail.address }}
             </n-tag>
-            <iframe :srcdoc="curMail.message" style="margin-top: 10px;width: 100%; height: 100%;">
+            <iframe :srcdoc="safeMessage" :sandbox="MAIL_IFRAME_SANDBOX" style="margin-top: 10px;width: 100%; height: 100%;">
             </iframe>
         </n-card>
     </div>
