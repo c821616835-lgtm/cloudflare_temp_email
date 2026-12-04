@@ -1,0 +1,28 @@
+name = "cloudflare_temp_email_auth_test"
+main = "src/worker.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = [ "nodejs_compat" ]
+
+[vars]
+JWT_SECRET = "test-jwt-secret-placeholder"
+PREFIX = "tmp"
+DEFAULT_DOMAINS = ["example.test"]
+DOMAINS = ["example.test"]
+ENABLE_USER_CREATE_EMAIL = true
+ENABLE_USER_DELETE_EMAIL = true
+ENABLE_ADDRESS_PASSWORD = true
+ADMIN_PASSWORDS = ["test-admin-auth-placeholder"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "auth-test"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "auth-test-kv"
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 3, period = 60 }
