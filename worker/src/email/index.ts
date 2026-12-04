@@ -154,7 +154,7 @@ async function email(message: ForwardableEmailMessage, env: Bindings, ctx: Execu
     }
 
     // auto reply email
-    await auto_reply(message, env);
+    await auto_reply(message, env, rawEmail);
 }
 
 export { email }
