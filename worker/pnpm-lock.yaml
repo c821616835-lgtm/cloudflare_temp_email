@@ -8,6 +8,9 @@ patchedDependencies:
   telegraf@4.16.3:
     hash: 4ce8461c7f21d886ddd30d13d2be4fc8c72134fd7ffa5da3b27319c883447eed
     path: patches/telegraf@4.16.3.patch
+  worker-mailer@1.1.5:
+    hash: 222983b4e369c4570c6c4b26fed04e06898e0ef8498276bdc01c705b2c83c039
+    path: patches/worker-mailer@1.1.5.patch
 
 importers:
 
@@ -42,7 +45,7 @@ importers:
         version: 4.16.3(patch_hash=4ce8461c7f21d886ddd30d13d2be4fc8c72134fd7ffa5da3b27319c883447eed)
       worker-mailer:
         specifier: ^1.1.5
-        version: 1.1.5
+        version: 1.1.5(patch_hash=222983b4e369c4570c6c4b26fed04e06898e0ef8498276bdc01c705b2c83c039)
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20251014.0
@@ -3650,7 +3653,7 @@ snapshots:
 
   word-wrap@1.2.5: {}
 
-  worker-mailer@1.1.5: {}
+  worker-mailer@1.1.5(patch_hash=222983b4e369c4570c6c4b26fed04e06898e0ef8498276bdc01c705b2c83c039): {}
 
   workerd@1.20251011.0:
     optionalDependencies:

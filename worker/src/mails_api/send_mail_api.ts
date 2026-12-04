@@ -38,6 +38,32 @@ api.post('/api/requset_send_mail_access', async (c) => {
     return c.json({ status: "ok" })
 })
 
+// Values below are written verbatim into SMTP commands (MAIL FROM / RCPT TO)
+// or message headers by the transports, so a line break would start a new
+// SMTP command or header.
+/* eslint-disable no-control-regex */
+const MAILBOX_REGEX = /^[^\x00-\x20\x7f-\x9f\u2028\u2029<>()[\]\\,;:"@]+@[^\x00-\x20\x7f-\x9f\u2028\u2029<>()[\]\\,;:"@]+$/;
+const HEADER_UNSAFE_REGEX = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]/;
+const DISPLAY_NAME_UNSAFE_REGEX = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029"\\<>]/;
+/* eslint-enable no-control-regex */
+
+const isValidMailbox = (value: unknown): value is string => {
+    return typeof value === "string" && value.length <= 254 && MAILBOX_REGEX.test(value);
+}
+
+const assertHeaderValue = (field: string, value: unknown, unsafeRegex: RegExp): void => {
+    if (value === undefined || value === null) {
+        return;
+    }
+    if (typeof value !== "string" || unsafeRegex.test(value)) {
+        throw new Error(`Invalid ${field}`);
+    }
+}
+
+const formatAddress = (name: string | undefined, addr: string): string => {
+    return name ? `"${name}" <${addr}>` : addr;
+}
+
 export const sendMailToVerifyAddress = async (
     c: Context<HonoCustomType>, address: string,
     reqJson: {
@@ -75,8 +101,8 @@ const sendMailByResend = async (
     ] || c.env.RESEND_TOKEN;
     const resend = new Resend(token);
     const { data, error } = await resend.emails.send({
-        from: reqJson.from_name ? `${reqJson.from_name} <${address}>` : address,
-        to: reqJson.to_name ? `${reqJson.to_name} <${reqJson.to_mail}>` : reqJson.to_mail,
+        from: formatAddress(reqJson.from_name, address),
+        to: formatAddress(reqJson.to_name, reqJson.to_mail),
         subject: reqJson.subject,
         ...(reqJson.is_html ? {
             html: reqJson.content,
@@ -129,6 +155,15 @@ export const sendMail = async (
     if (!address) {
         throw new Error("No address")
     }
+    if (!isValidMailbox(address)) {
+        throw new Error("Invalid address")
+    }
+    if (!isValidMailbox(reqJson.to_mail)) {
+        throw new Error("Invalid to mail")
+    }
+    assertHeaderValue("from name", reqJson.from_name, DISPLAY_NAME_UNSAFE_REGEX);
+    assertHeaderValue("to name", reqJson.to_name, DISPLAY_NAME_UNSAFE_REGEX);
+    assertHeaderValue("subject", reqJson.subject, HEADER_UNSAFE_REGEX);
     // check domain
     const mailDomain = address.split("@")[1];
     const domains = getDomains(c);
@@ -157,9 +192,6 @@ export const sendMail = async (
         from_name, to_mail, to_name,
         subject, content, is_html
     } = reqJson;
-    if (!to_mail) {
-        throw new Error("Invalid to mail")
-    }
     // check SEND_BLOCK_LIST_KEY
     const sendBlockList = await getJsonSetting(c, CONSTANTS.SEND_BLOCK_LIST_KEY) as string[];
     if (sendBlockList && sendBlockList.some((item) => to_mail.includes(item))) {
