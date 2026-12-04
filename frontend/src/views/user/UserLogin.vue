@@ -6,7 +6,6 @@ import { KeyFilled } from '@vicons/material'
 
 import { api } from '../../api';
 import { useGlobalState } from '../../store'
-import { hashPassword } from '../../utils';
 import { startAuthentication } from '@simplewebauthn/browser';
 
 import Turnstile from '../../components/Turnstile.vue';
@@ -81,8 +80,7 @@ const emailLogin = async () => {
             method: "POST",
             body: JSON.stringify({
                 email: user.value.email,
-                // hash password
-                password: await hashPassword(user.value.password)
+                password: user.value.password
             })
         });
         userJwt.value = res.jwt;
@@ -147,8 +145,7 @@ const emailSignup = async () => {
             method: "POST",
             body: JSON.stringify({
                 email: user.value.email,
-                // hash password
-                password: await hashPassword(user.value.password),
+                password: user.value.password,
                 code: user.value.code
             }),
             message: message

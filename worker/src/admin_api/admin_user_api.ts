@@ -1,7 +1,7 @@
 import { Context } from 'hono';
 
 import { CONSTANTS } from '../constants';
-import { getJsonSetting, saveSetting, checkUserPassword, getDomains, getUserRoles } from '../utils';
+import { getJsonSetting, saveSetting, checkUserPassword, getDomains, getUserRoles, hashPassword } from '../utils';
 import { UserSettings, GeoData, UserInfo, RoleAddressConfig } from "../models";
 import { handleListQuery } from '../common'
 import UserBindAddressModule from '../user_api/bind_address';
@@ -70,11 +70,15 @@ export default {
         const userInfo = new UserInfo(geoData, email);
         try {
             checkUserPassword(password);
+        } catch (e) {
+            return c.text((e as Error).message, 400)
+        }
+        try {
             const { success } = await c.env.DB.prepare(
                 `INSERT INTO users (user_email, password, user_info)`
                 + ` VALUES (?, ?, ?)`
             ).bind(
-                email, password, JSON.stringify(userInfo)
+                email, await hashPassword(password), JSON.stringify(userInfo)
             ).run();
             if (!success) {
                 return c.text("Failed to register", 500)
@@ -110,9 +114,13 @@ export default {
         if (!user_id) return c.text(msgs.UserNotFoundMsg, 400);
         try {
             checkUserPassword(password);
+        } catch (e) {
+            return c.text((e as Error).message, 400)
+        }
+        try {
             const { success } = await c.env.DB.prepare(
                 `UPDATE users SET password = ? WHERE id = ?`
-            ).bind(password, user_id).run();
+            ).bind(await hashPassword(password), user_id).run();
             if (!success) {
                 return c.text("Failed to reset password", 500)
             }
