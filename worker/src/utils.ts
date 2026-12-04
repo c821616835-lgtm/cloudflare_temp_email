@@ -289,11 +289,36 @@ export const checkCfTurnstile = async (
     }
 }
 
+export const MIN_PASSWORD_LENGTH = 8;
+export const MAX_PASSWORD_LENGTH = 100;
+
+export const isValidPassword = (password: unknown): password is string => {
+    return typeof password === "string"
+        && password.length >= MIN_PASSWORD_LENGTH
+        && password.length <= MAX_PASSWORD_LENGTH;
+}
+
 export const checkUserPassword = (password: string) => {
-    if (!password || password.length < 1 || password.length > 100) {
+    if (!isValidPassword(password)) {
         throw new Error("Invalid password")
     }
     return true;
+}
+
+export const timingSafeEqualString = async (a: string, b: string): Promise<boolean> => {
+    // compare fixed-length digests so neither content nor length leaks through timing
+    const encoder = new TextEncoder();
+    const [digestA, digestB] = await Promise.all([
+        crypto.subtle.digest('SHA-256', encoder.encode(a)),
+        crypto.subtle.digest('SHA-256', encoder.encode(b)),
+    ]);
+    const bytesA = new Uint8Array(digestA);
+    const bytesB = new Uint8Array(digestB);
+    let diff = 0;
+    for (let i = 0; i < bytesA.length; i++) {
+        diff |= bytesA[i] ^ bytesB[i];
+    }
+    return diff === 0;
 }
 
 export const hashPassword = async (password: string): Promise<string> => {
@@ -322,6 +347,8 @@ export default {
     sendAdminInternalMail,
     checkCfTurnstile,
     checkUserPassword,
+    isValidPassword,
+    timingSafeEqualString,
     getJsonSetting,
     getJsonValue: getJsonObjectValue,
     getStringList: getStringArray

@@ -2,8 +2,9 @@ import { Context } from 'hono';
 import { Jwt } from 'hono/utils/jwt'
 
 import i18n from '../i18n';
-import { checkCfTurnstile, getJsonSetting, checkUserPassword, getUserRoles, getStringValue } from "../utils"
+import { checkCfTurnstile, getJsonSetting, isValidPassword, getUserRoles, getStringValue, timingSafeEqualString } from "../utils"
 import { CONSTANTS } from "../constants";
+import { clearLoginAttempts, reserveLoginAttempt, userAttemptKey } from "../login_lockout";
 import { GeoData, UserInfo, UserSettings } from "../models";
 import { sendMail } from "../mails_api/send_mail_api";
 
@@ -72,7 +73,9 @@ export default {
         if (!email || !password) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 400)
         }
-        checkUserPassword(password);
+        if (!isValidPassword(password)) {
+            return c.text(msgs.PasswordTooShortMsg, 400)
+        }
         if (settings.enableMailVerify && !code) {
             return c.text(msgs.InvalidVerifyCodeMsg, 400)
         }
@@ -156,17 +159,24 @@ export default {
         const { email, password } = await c.req.json();
         const lang = c.get("lang") || c.env.DEFAULT_LANG;
         const msgs = i18n.getMessages(lang);
-        if (!email || !password) return c.text(msgs.InvalidEmailOrPasswordMsg, 400);
+        if (!email || !password || typeof password !== "string") {
+            return c.text(msgs.InvalidEmailOrPasswordMsg, 400);
+        }
         const { id: user_id, password: dbPassword } = await c.env.DB.prepare(
             `SELECT id, password FROM users where user_email = ?`
         ).bind(email).first() || {};
         if (!dbPassword) {
             return c.text(msgs.UserNotFoundMsg, 400)
         }
+        const attemptKey = userAttemptKey(user_id);
+        if (!await reserveLoginAttempt(c, attemptKey)) {
+            return c.text(msgs.TooManyLoginAttemptsMsg, 429)
+        }
         // TODO: need check password use random salt
-        if (dbPassword != password) {
+        if (!await timingSafeEqualString(String(dbPassword), password)) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 400)
         }
+        await clearLoginAttempts(c, attemptKey);
         // create jwt
         const jwt = await Jwt.sign({
             user_email: email,

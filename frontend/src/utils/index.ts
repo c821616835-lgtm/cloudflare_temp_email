@@ -1,3 +1,10 @@
+// must match MIN_PASSWORD_LENGTH in worker/src/utils.ts; checked here because the worker only sees the hash
+export const MIN_PASSWORD_LENGTH = 8;
+
+export const isPasswordTooShort = (password: string) => {
+    return !password || password.length < MIN_PASSWORD_LENGTH;
+}
+
 export const hashPassword = async (password: string) => {
     // user crypto to hash password
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));

@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api'
-import { hashPassword } from '../../utils'
+import { hashPassword, isPasswordTooShort, MIN_PASSWORD_LENGTH } from '../../utils'
 import { getRouterPathWithLang } from '../../utils'
 
 const {
@@ -39,6 +39,7 @@ const { locale, t } = useI18n({
             newPassword: "New Password",
             confirmPassword: "Confirm Password",
             passwordMismatch: "Passwords do not match",
+            passwordTooShort: "Password must be at least {length} characters",
             passwordChanged: "Password changed successfully",
         },
         zh: {
@@ -57,6 +58,7 @@ const { locale, t } = useI18n({
             newPassword: "新密码",
             confirmPassword: "确认密码",
             passwordMismatch: "密码不匹配",
+            passwordTooShort: "密码长度至少为 {length} 位",
             passwordChanged: "密码修改成功",
         }
     }
@@ -110,6 +112,10 @@ const clearSentItems = async () => {
 const changePassword = async () => {
     if (newPassword.value !== confirmPassword.value) {
         message.error(t("passwordMismatch"));
+        return;
+    }
+    if (isPasswordTooShort(newPassword.value)) {
+        message.error(t("passwordTooShort", { length: MIN_PASSWORD_LENGTH }));
         return;
     }
     try {

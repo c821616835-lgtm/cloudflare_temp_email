@@ -6,7 +6,7 @@ import { KeyFilled } from '@vicons/material'
 
 import { api } from '../../api';
 import { useGlobalState } from '../../store'
-import { hashPassword } from '../../utils';
+import { hashPassword, isPasswordTooShort, MIN_PASSWORD_LENGTH } from '../../utils';
 import { startAuthentication } from '@simplewebauthn/browser';
 
 import Turnstile from '../../components/Turnstile.vue';
@@ -34,6 +34,7 @@ const { t } = useI18n({
             pleaseInput: 'Please input email and password',
             pleaseInputEmail: 'Please input email',
             pleaseInputCode: 'Please input code',
+            passwordTooShort: 'Password must be at least {length} characters',
             pleaseCompleteTurnstile: 'Please complete turnstile',
             pleaseLogin: 'Please login',
             loginWithPasskey: 'Login with Passkey',
@@ -54,6 +55,7 @@ const { t } = useI18n({
             pleaseInput: '请输入邮箱和密码',
             pleaseInputEmail: '请输入邮箱',
             pleaseInputCode: '请输入验证码',
+            passwordTooShort: '密码长度至少为 {length} 位',
             pleaseCompleteTurnstile: '请完成人机验证',
             pleaseLogin: '请登录',
             loginWithPasskey: '使用 Passkey 登录',
@@ -136,6 +138,10 @@ const sendVerificationCode = async () => {
 const emailSignup = async () => {
     if (!user.value.email || !user.value.password) {
         message.error(t('pleaseInput'));
+        return;
+    }
+    if (isPasswordTooShort(user.value.password)) {
+        message.error(t('passwordTooShort', { length: MIN_PASSWORD_LENGTH }));
         return;
     }
     if (!user.value.code && userOpenSettings.value.enableMailVerify) {
