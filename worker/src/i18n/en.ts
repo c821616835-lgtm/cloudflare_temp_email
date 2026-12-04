@@ -46,6 +46,7 @@ const messages: LocaleMessages = {
     PasswordLoginDisabledMsg: "Password login is disabled",
     EmailPasswordRequiredMsg: "Email and password are required",
     AddressNotFoundMsg: "Address not found",
+    TooManyLoginAttemptsMsg: "Too many failed login attempts, please try again later",
 }
 
 export default messages;

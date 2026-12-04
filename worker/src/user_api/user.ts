@@ -6,6 +6,7 @@ import { checkCfTurnstile, getJsonSetting, checkUserPassword, getUserRoles, getS
 import { CONSTANTS } from "../constants";
 import { GeoData, UserInfo, UserSettings } from "../models";
 import { sendMail } from "../mails_api/send_mail_api";
+import { clearLoginAttempts, reserveLoginAttempt } from "../login_attempts";
 
 export default {
     verifyCode: async (c: Context<HonoCustomType>) => {
@@ -153,9 +154,14 @@ export default {
         return c.json({ success: true })
     },
     login: async (c: Context<HonoCustomType>) => {
-        const { email, password } = await c.req.json();
+        const { email, password, cf_token } = await c.req.json();
         const lang = c.get("lang") || c.env.DEFAULT_LANG;
         const msgs = i18n.getMessages(lang);
+        try {
+            await checkCfTurnstile(c, cf_token);
+        } catch (error) {
+            return c.text(msgs.TurnstileCheckFailedMsg, 500)
+        }
         if (!email || !password) return c.text(msgs.InvalidEmailOrPasswordMsg, 400);
         const { id: user_id, password: dbPassword } = await c.env.DB.prepare(
             `SELECT id, password FROM users where user_email = ?`
@@ -163,10 +169,15 @@ export default {
         if (!dbPassword) {
             return c.text(msgs.UserNotFoundMsg, 400)
         }
+        const attemptKey = `user:${user_id}`;
+        if (!await reserveLoginAttempt(c, attemptKey)) {
+            return c.text(msgs.TooManyLoginAttemptsMsg, 429)
+        }
         // TODO: need check password use random salt
         if (dbPassword != password) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 400)
         }
+        await clearLoginAttempts(c, attemptKey);
         // create jwt
         const jwt = await Jwt.sign({
             user_email: email,

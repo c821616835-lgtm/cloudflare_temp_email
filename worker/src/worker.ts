@@ -55,6 +55,8 @@ app.use('/*', async (c, next) => {
 		|| c.req.path.startsWith("/external/api/send_mail")
 		|| c.req.path.startsWith("/user_api/register")
 		|| c.req.path.startsWith("/user_api/verify_code")
+		|| c.req.path.startsWith("/user_api/login")
+		|| c.req.path.startsWith("/api/address_login")
 	) {
 		// Check IP blacklist first (early rejection for blacklisted IPs)
 		const blacklistResponse = await checkIpBlacklist(c);

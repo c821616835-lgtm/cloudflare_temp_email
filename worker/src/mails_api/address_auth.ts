@@ -1,7 +1,8 @@
 import { Context } from 'hono';
 import i18n from '../i18n';
-import { getBooleanValue, hashPassword } from '../utils';
+import { checkCfTurnstile, getBooleanValue, hashPassword } from '../utils';
 import { Jwt } from 'hono/utils/jwt';
+import { clearLoginAttempts, reserveLoginAttempt } from '../login_attempts';
 
 export default {
     // 修改地址密码
@@ -47,6 +48,12 @@ export default {
             return c.text(msgs.PasswordLoginDisabledMsg, 403);
         }
 
+        try {
+            await checkCfTurnstile(c, cf_token);
+        } catch (error) {
+            return c.text(msgs.TurnstileCheckFailedMsg, 500);
+        }
+
         if (!email || !password) {
             return c.text(msgs.EmailPasswordRequiredMsg, 400);
         }
@@ -60,10 +67,16 @@ export default {
             return c.text(msgs.AddressNotFoundMsg, 404);
         }
 
+        const attemptKey = `address:${address.id}`;
+        if (!await reserveLoginAttempt(c, attemptKey)) {
+            return c.text(msgs.TooManyLoginAttemptsMsg, 429);
+        }
+
         // 验证密码
         if (address.password !== password) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 401);
         }
+        await clearLoginAttempts(c, attemptKey);
 
         // 创建JWT
         const jwt = await Jwt.sign({

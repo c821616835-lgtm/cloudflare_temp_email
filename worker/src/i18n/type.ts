@@ -44,4 +44,5 @@ export type LocaleMessages = {
     PasswordLoginDisabledMsg: string
     EmailPasswordRequiredMsg: string
     AddressNotFoundMsg: string
+    TooManyLoginAttemptsMsg: string
 }
