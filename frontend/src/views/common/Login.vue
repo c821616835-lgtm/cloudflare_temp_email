@@ -47,6 +47,7 @@ const credential = ref('')
 const emailName = ref("")
 const emailDomain = ref("")
 const cfToken = ref("")
+const loginTurnstileKey = ref(0)
 const loginMethod = ref('credential') // 'credential' or 'password'
 const loginAddress = ref('')
 const loginPassword = ref('')
@@ -67,12 +68,17 @@ const login = async () => {
             message.error(t('emailPasswordRequired'));
             return;
         }
+        if (openSettings.value.cfTurnstileSiteKey && !cfToken.value) {
+            message.error(t('pleaseCompleteTurnstile'));
+            return;
+        }
         try {
             const res = await api.fetch('/api/address_login', {
                 method: 'POST',
                 body: JSON.stringify({
                     email: loginAddress.value,
-                    password: await hashPassword(loginPassword.value)
+                    password: await hashPassword(loginPassword.value),
+                    cf_token: cfToken.value
                 })
             });
             jwt.value = res.jwt;
@@ -85,6 +91,8 @@ const login = async () => {
             await router.push(getRouterPathWithLang("/", locale.value));
         } catch (error) {
             message.error(error.message || "error");
+            // turnstile tokens are single use
+            loginTurnstileKey.value++;
         }
         return;
     }
@@ -129,6 +137,7 @@ const { locale, t } = useI18n({
             email: 'Email',
             password: 'Password',
             emailPasswordRequired: 'Email and password are required',
+            pleaseCompleteTurnstile: 'Please complete turnstile',
         },
         zh: {
             login: '登录',
@@ -151,6 +160,7 @@ const { locale, t } = useI18n({
             email: '邮箱',
             password: '密码',
             emailPasswordRequired: '邮箱和密码不能为空',
+            pleaseCompleteTurnstile: '请完成人机验证',
         }
     }
 });
@@ -281,6 +291,7 @@ onMounted(async () => {
                         <n-form-item-row :label="t('password')" required>
                             <n-input v-model:value="loginPassword" type="password" show-password-on="click" />
                         </n-form-item-row>
+                        <Turnstile :key="loginTurnstileKey" v-model:value="cfToken" />
                     </div>
 
                     <div v-else>

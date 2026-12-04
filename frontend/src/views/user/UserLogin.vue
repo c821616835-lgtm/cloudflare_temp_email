@@ -70,10 +70,15 @@ const user = ref({
     code: ""
 });
 const cfToken = ref("")
+const loginTurnstileKey = ref(0)
 
 const emailLogin = async () => {
     if (!user.value.email || !user.value.password) {
         message.error(t('pleaseInput'));
+        return;
+    }
+    if (openSettings.value.cfTurnstileSiteKey && !cfToken.value) {
+        message.error(t('pleaseCompleteTurnstile'));
         return;
     }
     try {
@@ -82,13 +87,16 @@ const emailLogin = async () => {
             body: JSON.stringify({
                 email: user.value.email,
                 // hash password
-                password: await hashPassword(user.value.password)
+                password: await hashPassword(user.value.password),
+                cf_token: cfToken.value
             })
         });
         userJwt.value = res.jwt;
         location.reload();
     } catch (error) {
         message.error(error.message || "login failed");
+        // turnstile tokens are single use
+        loginTurnstileKey.value++;
     }
 };
 
@@ -218,6 +226,8 @@ onMounted(async () => {
                     <n-form-item-row :label="t('password')" required>
                         <n-input v-model:value="user.password" type="password" show-password-on="click" />
                     </n-form-item-row>
+                    <!-- Turnstile renders into a fixed element id, so only one widget may be mounted -->
+                    <Turnstile v-if="!showModal" :key="loginTurnstileKey" v-model:value="cfToken" />
                     <n-button @click="emailLogin" type="primary" block secondary strong>
                         {{ t('login') }}
                     </n-button>
