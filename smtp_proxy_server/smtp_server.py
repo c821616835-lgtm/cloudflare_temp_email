@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import email
+import re
 import httpx
 
 from aiosmtpd.controller import Controller
@@ -10,6 +11,11 @@ from config import settings
 
 _logger = logging.getLogger(__name__)
 _logger.setLevel(logging.INFO)
+
+
+def unfold_header(value: str) -> str:
+    # RFC 5322 unfolding; the worker rejects header values with line breaks
+    return re.sub(r"\r?\n|\r", "", value)
 
 
 class CustomSMTPHandler:
@@ -77,14 +83,14 @@ class CustomSMTPHandler:
             key=lambda x: (x["type"] == "text/html", len(x["value"]))
         )
         from_name, _ = email.utils.parseaddr(
-            str(email.header.make_header(
+            unfold_header(str(email.header.make_header(
                 email.header.decode_header(msg['From'])
-            ))
+            )))
         )
         to_mail_map = {}
-        for to in str(email.header.make_header(
+        for to in unfold_header(str(email.header.make_header(
             email.header.decode_header(msg['To'])
-        )).split(","):
+        ))).split(","):
             tmp_to_name, tmp_to_mail = email.utils.parseaddr(to)
             to_mail_map[tmp_to_mail] = tmp_to_name
         _logger.info(f"Parsed mail from {from_name} to {to_mail_map}")
@@ -94,9 +100,9 @@ class CustomSMTPHandler:
             "from_name": from_name,
             "to_name": to_mail_map.get(to_mail),
             "to_mail": to_mail,
-            "subject": str(email.header.make_header(
+            "subject": unfold_header(str(email.header.make_header(
                 email.header.decode_header(msg['Subject'])
-            )),
+            ))),
             "is_html": body["type"] == "text/html",
             "content": body["value"],
         }
