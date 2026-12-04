@@ -475,6 +475,17 @@ export const getAllowDomains = async (c: Context<HonoCustomType>): Promise<strin
     return user_role?.domains || getDefaultDomains(c);;
 }
 
+export function isWebhookAllowedForAddress(
+    adminSettings: AdminWebhookSettings | null | undefined,
+    address: string
+): boolean {
+    if (!adminSettings?.enableAllowList) {
+        return true;
+    }
+    return Array.isArray(adminSettings.allowList)
+        && adminSettings.allowList.includes(address);
+}
+
 export async function sendWebhook(
     settings: WebhookSettings, formatMap: WebhookMail
 ): Promise<{ success: boolean, message?: string }> {
@@ -520,7 +531,7 @@ export async function triggerWebhook(
 
     // user mail webhook
     const adminSettings = await c.env.KV.get<AdminWebhookSettings>(CONSTANTS.WEBHOOK_KV_SETTINGS_KEY, "json");
-    if (!adminSettings?.enableAllowList || adminSettings?.allowList.includes(address)) {
+    if (isWebhookAllowedForAddress(adminSettings, address)) {
         const settings = await c.env.KV.get<WebhookSettings>(
             `${CONSTANTS.WEBHOOK_KV_USER_SETTINGS_KEY}:${address}`, "json"
         );

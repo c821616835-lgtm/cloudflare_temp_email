@@ -1,14 +1,19 @@
 import { Context } from "hono";
 import { CONSTANTS } from "../constants";
 import { AdminWebhookSettings, WebhookSettings } from "../models";
-import { commonParseMail, sendWebhook } from "../common";
+import { commonParseMail, isWebhookAllowedForAddress, sendWebhook } from "../common";
 
+const WEBHOOK_NOT_ALLOWED_MSG = "Webhook settings is not allowed for this user";
+
+async function isWebhookAllowed(c: Context<HonoCustomType>, address: string): Promise<boolean> {
+    const adminSettings = await c.env.KV.get<AdminWebhookSettings>(CONSTANTS.WEBHOOK_KV_SETTINGS_KEY, "json");
+    return isWebhookAllowedForAddress(adminSettings, address);
+}
 
 async function getWebhookSettings(c: Context<HonoCustomType>): Promise<Response> {
     const { address } = c.get("jwtPayload")
-    const adminSettings = await c.env.KV.get<AdminWebhookSettings>(CONSTANTS.WEBHOOK_KV_SETTINGS_KEY, "json");
-    if (adminSettings?.enableAllowList && !adminSettings?.allowList.includes(address)) {
-        return c.text("Webhook settings is not allowed for this user", 403);
+    if (!await isWebhookAllowed(c, address)) {
+        return c.text(WEBHOOK_NOT_ALLOWED_MSG, 403);
     }
     const settings = await c.env.KV.get<WebhookSettings>(
         `${CONSTANTS.WEBHOOK_KV_USER_SETTINGS_KEY}:${address}`, "json"
@@ -19,9 +24,8 @@ async function getWebhookSettings(c: Context<HonoCustomType>): Promise<Response>
 
 async function saveWebhookSettings(c: Context<HonoCustomType>): Promise<Response> {
     const { address } = c.get("jwtPayload")
-    const adminSettings = await c.env.KV.get<AdminWebhookSettings>(CONSTANTS.WEBHOOK_KV_SETTINGS_KEY, "json");
-    if (adminSettings?.enableAllowList && !adminSettings?.allowList.includes(address)) {
-        return c.text("Webhook settings is not allowed for this user", 403);
+    if (!await isWebhookAllowed(c, address)) {
+        return c.text(WEBHOOK_NOT_ALLOWED_MSG, 403);
     }
     const settings = await c.req.json<WebhookSettings>();
     await c.env.KV.put(
@@ -31,8 +35,11 @@ async function saveWebhookSettings(c: Context<HonoCustomType>): Promise<Response
 }
 
 async function testWebhookSettings(c: Context<HonoCustomType>): Promise<Response> {
-    const settings = await c.req.json<WebhookSettings>();
     const { address } = c.get("jwtPayload");
+    if (!await isWebhookAllowed(c, address)) {
+        return c.text(WEBHOOK_NOT_ALLOWED_MSG, 403);
+    }
+    const settings = await c.req.json<WebhookSettings>();
     // random raw email
     const { id: mailId, raw } = await c.env.DB.prepare(
         `SELECT id, raw FROM raw_mails WHERE address = ? ORDER BY RANDOM() LIMIT 1`
