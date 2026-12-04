@@ -1,6 +1,6 @@
 import { Context } from 'hono';
 import i18n from '../i18n';
-import { getBooleanValue, hashPassword } from '../utils';
+import { getBooleanValue, hashPassword, checkUserPassword, verifyPassword } from '../utils';
 import { Jwt } from 'hono/utils/jwt';
 
 export default {
@@ -20,6 +20,12 @@ export default {
             return c.text(msgs.NewPasswordRequiredMsg, 400);
         }
 
+        try {
+            checkUserPassword(new_password);
+        } catch (e) {
+            return c.text((e as Error).message, 400);
+        }
+
         if (!address || !address_id) {
             return c.text(msgs.InvalidAddressTokenMsg, 400);
         }
@@ -27,7 +33,7 @@ export default {
         // 更新密码
         const { success } = await c.env.DB.prepare(
             `UPDATE address SET password = ?, updated_at = datetime('now') WHERE id = ?`
-        ).bind(new_password, address_id).run();
+        ).bind(await hashPassword(new_password), address_id).run();
 
         if (!success) {
             return c.text(msgs.FailedUpdatePasswordMsg, 500);
@@ -61,8 +67,14 @@ export default {
         }
 
         // 验证密码
-        if (address.password !== password) {
+        const { valid, needsRehash } = await verifyPassword(password, address.password);
+        if (!valid) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 401);
+        }
+        if (needsRehash) {
+            await c.env.DB.prepare(
+                `UPDATE address SET password = ? WHERE id = ? AND password = ?`
+            ).bind(await hashPassword(password), address.id, address.password).run();
         }
 
         // 创建JWT

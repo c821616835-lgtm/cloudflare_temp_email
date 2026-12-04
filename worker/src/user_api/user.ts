@@ -2,7 +2,7 @@ import { Context } from 'hono';
 import { Jwt } from 'hono/utils/jwt'
 
 import i18n from '../i18n';
-import { checkCfTurnstile, getJsonSetting, checkUserPassword, getUserRoles, getStringValue } from "../utils"
+import { checkCfTurnstile, getJsonSetting, checkUserPassword, getUserRoles, getStringValue, hashPassword, verifyPassword } from "../utils"
 import { CONSTANTS } from "../constants";
 import { GeoData, UserInfo, UserSettings } from "../models";
 import { sendMail } from "../mails_api/send_mail_api";
@@ -72,7 +72,11 @@ export default {
         if (!email || !password) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 400)
         }
-        checkUserPassword(password);
+        try {
+            checkUserPassword(password);
+        } catch (e) {
+            return c.text((e as Error).message, 400)
+        }
         if (settings.enableMailVerify && !code) {
             return c.text(msgs.InvalidVerifyCodeMsg, 400)
         }
@@ -95,6 +99,7 @@ export default {
         const reqIp = c.req.raw.headers.get("cf-connecting-ip")
         const geoData = new GeoData(reqIp, c.req.raw.cf as any);
         const userInfo = new UserInfo(geoData, email);
+        const hashedPassword = await hashPassword(password);
         // if not enable mail verify, do not on conflict update
         if (!settings.enableMailVerify) {
             try {
@@ -102,7 +107,7 @@ export default {
                     `INSERT INTO users (user_email, password, user_info)`
                     + ` VALUES (?, ?, ?)`
                 ).bind(
-                    email, password, JSON.stringify(userInfo)
+                    email, hashedPassword, JSON.stringify(userInfo)
                 ).run();
                 if (!success) {
                     return c.text(msgs.FailedToRegisterMsg, 500)
@@ -122,8 +127,8 @@ export default {
             + ` VALUES (?, ?, ?)`
             + ` ON CONFLICT(user_email) DO UPDATE SET password = ?, user_info = ?, updated_at = datetime('now')`
         ).bind(
-            email, password, JSON.stringify(userInfo),
-            password, JSON.stringify(userInfo)
+            email, hashedPassword, JSON.stringify(userInfo),
+            hashedPassword, JSON.stringify(userInfo)
         ).run();
         if (!success) {
             return c.text(msgs.FailedToRegisterMsg, 400);
@@ -163,9 +168,14 @@ export default {
         if (!dbPassword) {
             return c.text(msgs.UserNotFoundMsg, 400)
         }
-        // TODO: need check password use random salt
-        if (dbPassword != password) {
+        const { valid, needsRehash } = await verifyPassword(password, dbPassword);
+        if (!valid) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 400)
+        }
+        if (needsRehash) {
+            await c.env.DB.prepare(
+                `UPDATE users SET password = ? WHERE id = ? AND password = ?`
+            ).bind(await hashPassword(password), user_id, dbPassword).run();
         }
         // create jwt
         const jwt = await Jwt.sign({
