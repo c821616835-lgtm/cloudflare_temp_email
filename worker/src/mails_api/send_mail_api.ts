@@ -143,16 +143,6 @@ export const sendMail = async (
         [] : await getJsonSetting(c, CONSTANTS.NO_LIMIT_SEND_ADDRESS_LIST_KEY) || [];
     const isNoLimitSendAddress = noLimitSendAddressList?.includes(address);
     const needCheckBalance = !is_no_limit_send_balance && !options?.isAdmin && !isNoLimitSendAddress;
-    if (needCheckBalance) {
-        // check permission
-        const balance = await c.env.DB.prepare(
-            `SELECT balance FROM address_sender
-            where address = ? and enabled = 1`
-        ).bind(address).first<number>("balance");
-        if (!balance || balance <= 0) {
-            throw new Error("No balance")
-        }
-    }
     const {
         from_name, to_mail, to_name,
         subject, content, is_html
@@ -183,42 +173,61 @@ export const sendMail = async (
     let sendByVerifiedAddressList = false;
     if (c.env.SEND_MAIL) {
         const verifiedAddressList = await getJsonSetting(c, CONSTANTS.VERIFIED_ADDRESS_LIST_KEY) || [];
-        if (verifiedAddressList.includes(to_mail)) {
-            await sendMailToVerifyAddress(c, address, reqJson);
-            sendByVerifiedAddressList = true;
-        }
+        sendByVerifiedAddressList = verifiedAddressList.includes(to_mail);
     }
-
-    // send mail workflow
-    if (sendByVerifiedAddressList) {
-        // do not update balance
-    }
-    // send by resend
-    else if (resendEnabled) {
-        await sendMailByResend(c, address, reqJson);
-    }
-    else if (smtpConfig) {
-        await sendMailBySmtp(c, address, reqJson, smtpConfig);
-    }
-    else {
+    if (!sendByVerifiedAddressList && !resendEnabled && !smtpConfig) {
         if (c.env.SEND_MAIL) {
             throw new Error(`Please enable resend or smtp for domain ${mailDomain}. Or add ${to_mail} to verified address list`);
         }
         throw new Error(`Please enable resend or smtp for domain ${mailDomain}`);
     }
 
-    // update balance
-    if (!sendByVerifiedAddressList && needCheckBalance) {
-        try {
-            const { success } = await c.env.DB.prepare(
-                `UPDATE address_sender SET balance = balance - 1 where address = ?`
-            ).bind(address).run();
-            if (!success) {
-                console.warn(`Failed to update balance for ${address}`);
-            }
-        } catch (e) {
-            console.warn(`Failed to update balance for ${address}`);
+    // check permission
+    let balanceReserved = false;
+    if (needCheckBalance && sendByVerifiedAddressList) {
+        // send to verified address list, do not update balance
+        const balance = await c.env.DB.prepare(
+            `SELECT balance FROM address_sender
+            where address = ? and enabled = 1`
+        ).bind(address).first<number>("balance");
+        if (!balance || balance <= 0) {
+            throw new Error("No balance")
         }
+    } else if (needCheckBalance) {
+        // the balance check and the decrement must be a single statement,
+        // otherwise concurrent sends can all pass the check on the same credit
+        const { meta } = await c.env.DB.prepare(
+            `UPDATE address_sender SET balance = balance - 1
+            where address = ? and enabled = 1 and balance > 0`
+        ).bind(address).run();
+        if (!meta || meta.changes !== 1) {
+            throw new Error("No balance")
+        }
+        balanceReserved = true;
+    }
+
+    // send mail workflow
+    try {
+        if (sendByVerifiedAddressList) {
+            await sendMailToVerifyAddress(c, address, reqJson);
+        }
+        else if (resendEnabled) {
+            await sendMailByResend(c, address, reqJson);
+        }
+        else if (smtpConfig) {
+            await sendMailBySmtp(c, address, reqJson, smtpConfig);
+        }
+    } catch (e) {
+        if (balanceReserved) {
+            try {
+                await c.env.DB.prepare(
+                    `UPDATE address_sender SET balance = balance + 1 where address = ?`
+                ).bind(address).run();
+            } catch (refundError) {
+                console.warn(`Failed to refund balance for ${address}`, refundError);
+            }
+        }
+        throw e;
     }
     // save to sendbox
     try {
