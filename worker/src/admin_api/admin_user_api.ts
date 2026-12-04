@@ -2,6 +2,7 @@ import { Context } from 'hono';
 
 import { CONSTANTS } from '../constants';
 import { getJsonSetting, saveSetting, checkUserPassword, getDomains, getUserRoles } from '../utils';
+import { clearLoginAttempts, userAttemptKey } from '../login_lockout';
 import { UserSettings, GeoData, UserInfo, RoleAddressConfig } from "../models";
 import { handleListQuery } from '../common'
 import UserBindAddressModule from '../user_api/bind_address';
@@ -101,6 +102,8 @@ export default {
         if (!success || !addressSuccess) {
             return c.text("Failed to delete user", 500)
         }
+        // user ids can be reused, so a new user must not inherit this lock
+        await clearLoginAttempts(c, userAttemptKey(user_id));
         return c.json({ success: true })
     },
     resetPassword: async (c: Context<HonoCustomType>) => {
@@ -116,6 +119,7 @@ export default {
             if (!success) {
                 return c.text("Failed to reset password", 500)
             }
+            await clearLoginAttempts(c, userAttemptKey(user_id));
         } catch (e) {
             return c.text(`Failed to reset password: ${(e as Error).message}`, 500)
         }

@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |安全| 用户登录和地址密码登录接入 IP 限流, 连续登录失败后临时锁定账户, 密码最少 8 位, 新增 `login_attempts` 表 (首次使用时自动创建, 也可执行 `db/2026-12-04-patch.sql`)
 
 ## v1.0.6
 

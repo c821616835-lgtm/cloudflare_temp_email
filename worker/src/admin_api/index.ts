@@ -2,8 +2,12 @@ import { Hono } from 'hono'
 import { Jwt } from 'hono/utils/jwt'
 
 import i18n from '../i18n'
-import { sendAdminInternalMail, getJsonSetting, saveSetting, getUserRoles, getBooleanValue, hashPassword } from '../utils'
+import {
+    sendAdminInternalMail, getJsonSetting, saveSetting, getUserRoles, getBooleanValue, hashPassword,
+    isValidPassword, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH
+} from '../utils'
 import { newAddress, handleListQuery } from '../common'
+import { addressAttemptKey, clearLoginAttempts } from '../login_lockout'
 import { CONSTANTS } from '../constants'
 import cleanup_api from './cleanup_api'
 import admin_user_api from './admin_user_api'
@@ -145,6 +149,10 @@ api.post('/admin/address/:id/reset_password', async (c) => {
         return c.text("Password is required", 400);
     }
 
+    if (!isValidPassword(password)) {
+        return c.text(`Password must be ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters long`, 400);
+    }
+
     const hashedPassword = await hashPassword(password);
     const { success } = await c.env.DB.prepare(
         `UPDATE address SET password = ?, updated_at = datetime('now') WHERE id = ?`
@@ -153,6 +161,7 @@ api.post('/admin/address/:id/reset_password', async (c) => {
     if (!success) {
         return c.text("Failed to reset password", 500);
     }
+    await clearLoginAttempts(c, addressAttemptKey(id));
 
     return c.json({ success: true });
 })

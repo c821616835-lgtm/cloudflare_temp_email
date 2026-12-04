@@ -46,6 +46,8 @@ const messages: LocaleMessages = {
     PasswordLoginDisabledMsg: "密码登录已禁用",
     EmailPasswordRequiredMsg: "邮箱和密码不能为空",
     AddressNotFoundMsg: "邮箱地址不存在",
+    PasswordTooShortMsg: "密码长度必须为 8 到 100 个字符",
+    TooManyLoginAttemptsMsg: "登录失败次数过多, 该账户已被临时锁定, 请稍后再试",
 }
 
 export default messages;

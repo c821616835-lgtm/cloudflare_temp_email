@@ -1,7 +1,8 @@
 import { Context } from 'hono';
 import i18n from '../i18n';
-import { getBooleanValue, hashPassword } from '../utils';
+import { getBooleanValue, isValidPassword, timingSafeEqualString } from '../utils';
 import { Jwt } from 'hono/utils/jwt';
+import { addressAttemptKey, clearLoginAttempts, reserveLoginAttempt } from '../login_lockout';
 
 export default {
     // 修改地址密码
@@ -18,6 +19,10 @@ export default {
 
         if (!new_password) {
             return c.text(msgs.NewPasswordRequiredMsg, 400);
+        }
+
+        if (!isValidPassword(new_password)) {
+            return c.text(msgs.PasswordTooShortMsg, 400);
         }
 
         if (!address || !address_id) {
@@ -47,7 +52,7 @@ export default {
             return c.text(msgs.PasswordLoginDisabledMsg, 403);
         }
 
-        if (!email || !password) {
+        if (!email || !password || typeof password !== "string") {
             return c.text(msgs.EmailPasswordRequiredMsg, 400);
         }
 
@@ -60,10 +65,17 @@ export default {
             return c.text(msgs.AddressNotFoundMsg, 404);
         }
 
+        const attemptKey = addressAttemptKey(address.id);
+        if (!await reserveLoginAttempt(c, attemptKey)) {
+            return c.text(msgs.TooManyLoginAttemptsMsg, 429);
+        }
+
         // 验证密码
-        if (address.password !== password) {
+        if (typeof address.password !== "string" || !address.password
+            || !await timingSafeEqualString(address.password, password)) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 401);
         }
+        await clearLoginAttempts(c, attemptKey);
 
         // 创建JWT
         const jwt = await Jwt.sign({

@@ -6,7 +6,7 @@ import { MenuFilled } from '@vicons/material'
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api'
-import { hashPassword } from '../../utils';
+import { hashPassword, isPasswordTooShort, MIN_PASSWORD_LENGTH } from '../../utils';
 
 import UserAddressManagement from './UserAddressManagement.vue'
 
@@ -29,6 +29,7 @@ const { t } = useI18n({
             deleteUserTip: 'Are you sure you want to delete this user?',
             resetPassword: 'Reset Password',
             pleaseInput: 'Please input complete information',
+            passwordTooShort: 'Password must be at least {length} characters',
             createUser: 'Create User',
             email: 'Email',
             password: 'Password',
@@ -52,6 +53,7 @@ const { t } = useI18n({
             deleteUserTip: '确定要删除此用户吗？',
             resetPassword: '重置密码',
             pleaseInput: '请输入完整信息',
+            passwordTooShort: '密码长度至少为 {length} 位',
             createUser: '创建用户',
             email: '邮箱',
             password: '密码',
@@ -125,6 +127,10 @@ const resetPassword = async () => {
         message.error(t('pleaseInput'));
         return;
     }
+    if (isPasswordTooShort(newResetPassword.value)) {
+        message.error(t('passwordTooShort', { length: MIN_PASSWORD_LENGTH }));
+        return;
+    }
     try {
         await api.fetch(`/admin/users/${curUserId.value}/reset_password`, {
             method: "POST",
@@ -143,6 +149,10 @@ const resetPassword = async () => {
 const createUser = async () => {
     if (!user.value.email || !user.value.password) {
         message.error(t('pleaseInput'));
+        return;
+    }
+    if (isPasswordTooShort(user.value.password)) {
+        message.error(t('passwordTooShort', { length: MIN_PASSWORD_LENGTH }));
         return;
     }
     try {
