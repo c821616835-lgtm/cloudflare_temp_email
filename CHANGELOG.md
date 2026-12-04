@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |安全| 用户登录和地址密码登录增加失败次数锁定(每个账号 15 分钟内最多 5 次)、IP 限流、每日请求限制和 Turnstile 人机验证, 需要执行 `db/2026-12-04-patch.sql` 文件中的 SQL 更新 `D1` 数据库, 或在 admin 页面执行数据库迁移
 
 ## v1.0.6
 
