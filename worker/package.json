@@ -8,9 +8,11 @@
     "lint": "eslint src",
     "deploy": "wrangler deploy --minify",
     "start": "wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir dist --minify"
+    "build": "wrangler deploy --dry-run --outdir dist --minify",
+    "test:spoofed-auto-reply": "vitest run tests/spoofed_auto_reply.test.ts"
   },
   "devDependencies": {
+    "vitest": "3.2.4",
     "@cloudflare/workers-types": "^4.20251014.0",
     "@eslint/js": "9.18.0",
     "@simplewebauthn/types": "10.0.0",
