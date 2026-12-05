@@ -1,0 +1,24 @@
+name = "cloudflare_temp_email_fingerprint_test"
+main = "../src/worker.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = [ "nodejs_compat" ]
+
+[vars]
+JWT_SECRET = "test-jwt-secret-placeholder"
+ENABLE_USER_CREATE_EMAIL = true
+PREFIX = ""
+DOMAINS = ["example.test"]
+DEFAULT_DOMAINS = ["example.test"]
+DEFAULT_SEND_BALANCE = 2
+ADMIN_PASSWORDS = ["test-admin-auth-placeholder"]
+# Obvious placeholder. The mail transport is answered locally and this value is not a real credential.
+RESEND_TOKEN = "test-resend-token-placeholder"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fingerprint-test"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "00000000-0000-0000-0000-000000000002"
