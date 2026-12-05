@@ -130,12 +130,9 @@ export async function checkIpBlacklist(
 
         // Get IP address from CloudFlare header
         const reqIp = c.req.raw.headers.get("cf-connecting-ip");
-        if (!reqIp) {
-            return null;
-        }
 
         // Check if IP is blacklisted (case-sensitive matching)
-        if (settings.blacklist && settings.blacklist.length > 0) {
+        if (reqIp && settings.blacklist && settings.blacklist.length > 0) {
             if (isBlacklisted(reqIp, settings.blacklist, true)) {
                 console.warn(`Blocked blacklisted IP: ${reqIp} for path: ${c.req.path}`);
                 return c.text(`Access denied: IP ${reqIp} is blacklisted`, 403);
@@ -154,9 +151,14 @@ export async function checkIpBlacklist(
 
         // Check browser fingerprint blacklist
         if (settings.fingerprintBlacklist && settings.fingerprintBlacklist.length > 0) {
-            const fingerprint = c.req.raw.headers.get("x-fingerprint");
+            const fingerprint = c.req.raw.headers.get("x-fingerprint")?.trim();
+            // The fingerprint is client-supplied, so omitting it must not bypass the ban
+            if (!fingerprint) {
+                console.warn(`Blocked request without fingerprint (IP: ${reqIp}) for path: ${c.req.path}`);
+                return c.text(`Access denied: Browser fingerprint is required`, 403);
+            }
             // Check fingerprint with case-sensitive matching
-            if (fingerprint && isBlacklisted(fingerprint, settings.fingerprintBlacklist, true)) {
+            if (isBlacklisted(fingerprint, settings.fingerprintBlacklist, true)) {
                 console.warn(`Blocked blacklisted fingerprint: ${fingerprint} (IP: ${reqIp}) for path: ${c.req.path}`);
                 return c.text(`Access denied: Browser fingerprint is blacklisted`, 403);
             }
