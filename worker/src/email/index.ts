@@ -10,6 +10,24 @@ import { remove_attachment_if_need } from "./check_attachment";
 import { EmailRuleSettings } from "../models";
 import { CONSTANTS } from "../constants";
 
+const normalizeDomain = (domain: string): string => {
+    return domain.trim().toLowerCase().replace(/^[@.]+/, "").replace(/\.+$/, "");
+}
+
+const getAddressDomain = (address: string): string => {
+    const atIndex = address.lastIndexOf("@");
+    if (atIndex < 0) return "";
+    return normalizeDomain(address.slice(atIndex + 1));
+}
+
+// A rule matches only its exact domain or a dot-separated subdomain of it,
+// so example.com must not match notexample.com.
+const isDomainOrSubdomain = (recipientDomain: string, ruleDomain: unknown): boolean => {
+    if (typeof ruleDomain !== "string") return false;
+    const domain = normalizeDomain(ruleDomain);
+    if (!domain || !recipientDomain) return false;
+    return recipientDomain === domain || recipientDomain.endsWith(`.${domain}`);
+}
 
 async function email(message: ForwardableEmailMessage, env: Bindings, ctx: ExecutionContext) {
     if (await isBlocked(message.from, env)) {
@@ -99,16 +117,16 @@ async function email(message: ForwardableEmailMessage, env: Bindings, ctx: Execu
             ...(subdomainForwardAddressList || []),
             ...(emailRuleSettings?.emailForwardingList || []),
         ];
+        const recipientDomain = getAddressDomain(message.to);
         for (const subdomainForwardAddress of allSubdomainForwardAddressList) {
             // 检查邮件是否匹配 domains
             if (subdomainForwardAddress.domains && subdomainForwardAddress.domains.length > 0) {
-                for (const domain of subdomainForwardAddress.domains) {
-                    if (message.to.endsWith(domain) && subdomainForwardAddress.forward) {
-                        // 转发邮件
-                        await message.forward(subdomainForwardAddress.forward);
-                        // 支持多邮箱转发收件，不进行截止
-                        // break;
-                    }
+                const matched = subdomainForwardAddress.domains.some(
+                    (domain) => isDomainOrSubdomain(recipientDomain, domain)
+                );
+                // 支持多邮箱转发收件，不同规则之间不进行截止
+                if (matched && subdomainForwardAddress.forward) {
+                    await message.forward(subdomainForwardAddress.forward);
                 }
             } else {
                 // 如果 domains 为空，则转发所有邮件
