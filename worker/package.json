@@ -8,7 +8,8 @@
     "lint": "eslint src",
     "deploy": "wrangler deploy --minify",
     "start": "wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir dist --minify"
+    "build": "wrangler deploy --dry-run --outdir dist --minify",
+    "test:fingerprint-blacklist": "node --test --test-force-exit tests/fingerprint_blacklist_bypass.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251014.0",
