@@ -6,7 +6,7 @@ import { WorkerMailer, WorkerMailerOptions } from 'worker-mailer';
 
 import i18n from '../i18n';
 import { CONSTANTS } from '../constants'
-import { getJsonSetting, getDomains, getIntValue, getBooleanValue, getStringValue, getJsonObjectValue, getSplitStringListValue } from '../utils';
+import { getJsonSetting, getDomains, getIntValue, getBooleanValue, getStringValue, getJsonObjectValue, getSplitStringListValue, matchesBlockKeyword } from '../utils';
 import { GeoData } from '../models'
 import { handleListQuery } from '../common'
 
@@ -157,12 +157,19 @@ export const sendMail = async (
         from_name, to_mail, to_name,
         subject, content, is_html
     } = reqJson;
-    if (!to_mail) {
+    if (!to_mail || typeof to_mail !== "string") {
         throw new Error("Invalid to mail")
     }
+    if (to_name && typeof to_name !== "string") {
+        throw new Error("Invalid to name")
+    }
     // check SEND_BLOCK_LIST_KEY
+    // to_name is checked too because Resend receives it in the same `to` field
     const sendBlockList = await getJsonSetting(c, CONSTANTS.SEND_BLOCK_LIST_KEY) as string[];
-    if (sendBlockList && sendBlockList.some((item) => to_mail.includes(item))) {
+    if (
+        matchesBlockKeyword(to_mail, sendBlockList)
+        || (to_name && matchesBlockKeyword(to_name, sendBlockList))
+    ) {
         throw new Error("to_mail address is blocked")
     }
     if (!subject) {

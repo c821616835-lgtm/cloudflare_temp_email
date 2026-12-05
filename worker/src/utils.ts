@@ -231,6 +231,19 @@ export const getEnvStringList = (value: string | string[] | undefined): string[]
     return value.filter((item) => item.length > 0);
 }
 
+// Mail providers treat addresses case-insensitively, so block keywords must too.
+export const matchesBlockKeyword = (
+    value: string, keywords: string[] | null | undefined
+): boolean => {
+    if (!keywords) {
+        return false;
+    }
+    const normalizedValue = value.toLowerCase();
+    return keywords.some(
+        (keyword) => normalizedValue.includes(String(keyword).toLowerCase())
+    );
+}
+
 export const sendAdminInternalMail = async (
     c: Context<HonoCustomType>, toMail: string, subject: string, text: string
 ): Promise<boolean> => {
