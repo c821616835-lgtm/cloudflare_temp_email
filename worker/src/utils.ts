@@ -231,6 +231,27 @@ export const getEnvStringList = (value: string | string[] | undefined): string[]
     return value.filter((item) => item.length > 0);
 }
 
+const normalizeBlockListValue = (value: string): string => {
+    return value.normalize("NFKC").trim().toLowerCase();
+}
+
+// Mail addresses and domains are case-insensitive, so block list keywords
+// must match regardless of the letter case used by either side.
+export const isInBlockList = (
+    value: string | null | undefined,
+    blockList: unknown
+): boolean => {
+    if (!value || !Array.isArray(blockList) || blockList.length === 0) {
+        return false;
+    }
+    const normalizedValue = normalizeBlockListValue(value);
+    return blockList.some((item) => {
+        if (typeof item !== "string") return false;
+        const keyword = normalizeBlockListValue(item);
+        return keyword.length > 0 && normalizedValue.includes(keyword);
+    });
+}
+
 export const sendAdminInternalMail = async (
     c: Context<HonoCustomType>, toMail: string, subject: string, text: string
 ): Promise<boolean> => {

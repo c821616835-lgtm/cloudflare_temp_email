@@ -1,7 +1,7 @@
 import { Context } from "hono";
 import { Jwt } from "hono/utils/jwt";
 import { CONSTANTS } from "../constants";
-import { getBooleanValue, getIntValue, getJsonSetting } from "../utils";
+import { getBooleanValue, getIntValue, getJsonSetting, isInBlockList } from "../utils";
 import { deleteAddressWithData, newAddress, generateRandomName } from "../common";
 
 export const tgUserNewAddress = async (
@@ -30,8 +30,7 @@ export const tgUserNewAddress = async (
 
     // check name block list
     const value = await getJsonSetting(c, CONSTANTS.ADDRESS_BLOCK_LIST_KEY);
-    const blockList = (value || []) as string[];
-    if (blockList.some((item) => finalName.includes(item))) {
+    if (isInBlockList(finalName, value)) {
         throw Error(`Name[${finalName}]is blocked`);
     }
 
