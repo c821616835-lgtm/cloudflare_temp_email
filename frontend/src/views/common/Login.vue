@@ -178,7 +178,7 @@ const generateNameLoading = ref(false);
 const generateName = async () => {
     try {
         generateNameLoading.value = true;
-        const { faker } = await import('https://esm.sh/@faker-js/faker');
+        const { faker } = await import('@faker-js/faker/locale/en');
         emailName.value = faker.internet.email()
             .split('@')[0]
             .replace(/\s+/g, '.')
