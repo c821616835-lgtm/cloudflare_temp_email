@@ -38,9 +38,10 @@ PREFIX = "tmp"
 # Disable custom email address name, if set true, users cannot input custom email name, will auto generate
 # DISABLE_CUSTOM_ADDRESS_NAME = true
 # IF YOU WANT TO MAKE YOUR SITE PRIVATE, UNCOMMENT THE FOLLOWING LINES
-# PASSWORDS = ["123", "456"]
+# Use long random values (e.g. `openssl rand -hex 32`), clients are locked out after 5 wrong guesses per IP
+# PASSWORDS = ["<long-random-site-password>"]
 # For admin panel
-# ADMIN_PASSWORDS = ["123", "456"]
+# ADMIN_PASSWORDS = ["<long-random-admin-password>"]
 # warning: no password or user check for admin portal
 # DISABLE_ADMIN_PASSWORD_CHECK = false
 # ADMIN CONTACT, CAN BE ANY STRING
