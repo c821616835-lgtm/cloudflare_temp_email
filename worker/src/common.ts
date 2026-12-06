@@ -479,15 +479,16 @@ export async function sendWebhook(
     settings: WebhookSettings, formatMap: WebhookMail
 ): Promise<{ success: boolean, message?: string }> {
     // send webhook
-    let body = settings.body;
-    for (const key of Object.keys(formatMap)) {
-        body = body.replace(
-            new RegExp(`\\$\\{${key}\\}`, "g"),
-            JSON.stringify(
-                formatMap[key as keyof WebhookMail]
-            ).replace(/^"(.*)"$/, '$1')
-        );
-    }
+    // Single pass with a replacer function: inserted values are never re-scanned
+    // for placeholders or interpreted as `$` replacement patterns.
+    const body = settings.body.replace(/\$\{(\w+)\}/g, (match, key: string) => {
+        if (!Object.prototype.hasOwnProperty.call(formatMap, key)) {
+            return match;
+        }
+        return JSON.stringify(
+            String(formatMap[key as keyof WebhookMail] ?? "")
+        ).slice(1, -1);
+    });
     const response = await fetch(settings.url, {
         method: settings.method,
         headers: JSON.parse(settings.headers),
