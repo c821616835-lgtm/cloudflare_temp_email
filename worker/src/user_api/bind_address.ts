@@ -61,21 +61,22 @@ const UserBindAddressModule = {
         const userRole = c.get("userRolePayload");
         // check role-based max address count first, fallback to global settings
         const maxAddressCount = await getMaxAddressCount(c, userRole, settings);
-        if (maxAddressCount > 0) {
-            const { count } = await c.env.DB.prepare(
-                `SELECT COUNT(*) as count FROM users_address where user_id = ?`
-            ).bind(user_id).first<{ count: number }>() || { count: 0 };
-            if (count >= maxAddressCount) {
-                return c.text("Max address count reached", 400)
-            }
-        }
-        // bind
+        // bind, the count check and the insert must be one statement
         try {
-            const { success } = await c.env.DB.prepare(
-                `INSERT INTO users_address (user_id, address_id) VALUES (?, ?)`
-            ).bind(user_id, address_id).run();
+            const { success, meta } = maxAddressCount > 0
+                ? await c.env.DB.prepare(
+                    `INSERT INTO users_address (user_id, address_id)`
+                    + ` SELECT ?, ?`
+                    + ` WHERE (SELECT COUNT(*) FROM users_address WHERE user_id = ?) < ?`
+                ).bind(user_id, address_id, user_id, maxAddressCount).run()
+                : await c.env.DB.prepare(
+                    `INSERT INTO users_address (user_id, address_id) VALUES (?, ?)`
+                ).bind(user_id, address_id).run();
             if (!success) {
                 return c.text("Failed to bind", 500)
+            }
+            if (!meta?.changes) {
+                return c.text("Max address count reached", 400)
             }
         } catch (e) {
             const error = e as Error;
@@ -223,32 +224,34 @@ const UserBindAddressModule = {
         const userRoleObj = await commonGetUserRole(c, target_user_id);
         // check role-based max address count first, fallback to global settings
         const maxAddressCount = await getMaxAddressCount(c, userRoleObj?.role, settings);
-        if (maxAddressCount > 0) {
-            const { count } = await c.env.DB.prepare(
-                `SELECT COUNT(*) as count FROM users_address where user_id = ?`
-            ).bind(target_user_id).first<{ count: number }>() || { count: 0 };
-            if (count >= maxAddressCount) {
-                return c.text("Target User Max address count reached", 400)
-            }
-        }
         // check if binded
         const db_user_address_id = await c.env.DB.prepare(
             `SELECT user_id FROM users_address where user_id = ? and address_id = ?`
         ).bind(user_id, address_id).first("user_id");
         if (!db_user_address_id) return c.text("Address not binded", 400)
-        // unbind telegram address
-        await unbindTelegramByAddress(c, address);
-        // unbind user address
+        // move the binding to the target user, the count check and the move must be one statement
         try {
-            const { success } = await c.env.DB.prepare(
-                `DELETE FROM users_address where user_id = ? and address_id = ?`
-            ).bind(user_id, address_id).run();
+            const { success, meta } = await c.env.DB.prepare(
+                `UPDATE users_address SET user_id = ? WHERE user_id = ? and address_id = ?`
+                + (maxAddressCount > 0
+                    ? ` AND (SELECT COUNT(*) FROM users_address WHERE user_id = ?) < ?`
+                    : "")
+            ).bind(
+                ...(maxAddressCount > 0
+                    ? [target_user_id, user_id, address_id, target_user_id, maxAddressCount]
+                    : [target_user_id, user_id, address_id])
+            ).run();
             if (!success) {
                 return c.text("Failed to unbind", 500)
+            }
+            if (!meta?.changes) {
+                return c.text("Target User Max address count reached", 400)
             }
         } catch (e) {
             return c.text("Failed to unbind user", 500)
         }
+        // unbind telegram address
+        await unbindTelegramByAddress(c, address);
         // delete address
         await c.env.DB.prepare(
             `DELETE FROM address WHERE id = ? `
@@ -271,8 +274,8 @@ const UserBindAddressModule = {
         // bind
         try {
             const { success } = await c.env.DB.prepare(
-                `INSERT INTO users_address (user_id, address_id) VALUES (?, ?)`
-            ).bind(target_user_id, new_address_id).run();
+                `UPDATE users_address SET address_id = ? WHERE user_id = ? and address_id = ?`
+            ).bind(new_address_id, target_user_id, address_id).run();
             if (!success) {
                 return c.text("Failed to bind", 500)
             }
