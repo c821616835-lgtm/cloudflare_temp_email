@@ -6,6 +6,8 @@ const messages: LocaleMessages = {
     UserAcceesTokenExpiredMsg: "您的访问令牌已过期, 请刷新页面",
     UserRoleIsNotAdminMsg: "您的用户角色不是管理员, 无权访问",
     NeedAdminPasswordMsg: "您需要提供管理员密码才能访问此页面",
+    AdminAuthLockedMsg: "管理员密码错误次数过多, 请 15 分钟后再试",
+    AdminRoleRequiredMsg: "此操作需要以管理员角色(ADMIN_USER_ROLE)的用户登录, 仅提供管理员密码不够",
 
     KVNotAvailableMsg: "KV 不可用, 请联系管理员",
     DBNotAvailableMsg: "DB 不可用, 请联系管理员",

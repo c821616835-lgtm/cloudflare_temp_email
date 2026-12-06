@@ -16,6 +16,7 @@ import { sendMailbyAdmin } from './send_mail'
 import db_api from './db_api'
 import ip_blacklist_settings from './ip_blacklist_settings'
 import { EmailRuleSettings } from '../models'
+import { requireAdminRole } from '../admin_auth'
 
 export const api = new Hono<HonoCustomType>()
 
@@ -42,7 +43,7 @@ api.get('/admin/address', async (c) => {
     );
 })
 
-api.post('/admin/new_address', async (c) => {
+api.post('/admin/new_address', requireAdminRole, async (c) => {
     const { name, domain, enablePrefix } = await c.req.json();
     const lang = c.get("lang") || c.env.DEFAULT_LANG;
     const msgs = i18n.getMessages(lang);
@@ -119,7 +120,7 @@ api.delete('/admin/clear_sent_items/:id', async (c) => {
     })
 })
 
-api.get('/admin/show_password/:id', async (c) => {
+api.get('/admin/show_password/:id', requireAdminRole, async (c) => {
     const { id } = c.req.param();
     const name = await c.env.DB.prepare(
         `SELECT name FROM address WHERE id = ? `
@@ -133,7 +134,7 @@ api.get('/admin/show_password/:id', async (c) => {
     })
 })
 
-api.post('/admin/address/:id/reset_password', async (c) => {
+api.post('/admin/address/:id/reset_password', requireAdminRole, async (c) => {
     const { id } = c.req.param();
     const { password } = await c.req.json();
     // 检查功能是否启用
@@ -342,17 +343,17 @@ api.post('/admin/user_settings', admin_user_api.saveSetting)
 api.get('/admin/users', admin_user_api.getUsers)
 api.delete('/admin/users/:user_id', admin_user_api.deleteUser)
 api.post('/admin/users', admin_user_api.createUser)
-api.post('/admin/users/:user_id/reset_password', admin_user_api.resetPassword)
+api.post('/admin/users/:user_id/reset_password', requireAdminRole, admin_user_api.resetPassword)
 api.get('/admin/user_roles', async (c) => c.json(getUserRoles(c)))
-api.post('/admin/user_roles', admin_user_api.updateUserRoles)
+api.post('/admin/user_roles', requireAdminRole, admin_user_api.updateUserRoles)
 api.get('/admin/role_address_config', admin_user_api.getRoleAddressConfig)
 api.post('/admin/role_address_config', admin_user_api.saveRoleAddressConfig)
 api.get('/admin/users/bind_address/:user_id', admin_user_api.getBindedAddresses)
-api.post('/admin/users/bind_address', admin_user_api.bindAddress)
+api.post('/admin/users/bind_address', requireAdminRole, admin_user_api.bindAddress)
 
 // user oauth2 settings
-api.get('/admin/user_oauth2_settings', oauth2_settings.getUserOauth2Settings)
-api.post('/admin/user_oauth2_settings', oauth2_settings.saveUserOauth2Settings)
+api.get('/admin/user_oauth2_settings', requireAdminRole, oauth2_settings.getUserOauth2Settings)
+api.post('/admin/user_oauth2_settings', requireAdminRole, oauth2_settings.saveUserOauth2Settings)
 
 // webhook settings
 api.get("/admin/webhook/settings", webhook_settings.getWebhookSettings);

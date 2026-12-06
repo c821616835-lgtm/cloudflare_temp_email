@@ -39,7 +39,7 @@ PREFIX = "tmp"
 # DISABLE_CUSTOM_ADDRESS_NAME = true
 # IF YOU WANT TO MAKE YOUR SITE PRIVATE, UNCOMMENT THE FOLLOWING LINES
 # PASSWORDS = ["123", "456"]
-# For admin panel
+# For admin panel, passwords shorter than 8 characters (like the samples below) are ignored
 # ADMIN_PASSWORDS = ["123", "456"]
 # warning: no password or user check for admin portal
 # DISABLE_ADMIN_PASSWORD_CHECK = false

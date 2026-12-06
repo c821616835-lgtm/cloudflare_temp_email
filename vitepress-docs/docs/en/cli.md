@@ -90,6 +90,7 @@ PREFIX = "tmp" # The mailbox name prefix to be processed
 # If you want your site to be private, uncomment below and change your password
 # PASSWORDS = ["123", "456"]
 # admin console password, if not configured, access to the console is not allowed
+# passwords shorter than 8 characters (like the samples below) are ignored
 # ADMIN_PASSWORDS = ["123", "456"]
 # warning: no password or user check for admin portal
 # DISABLE_ADMIN_PASSWORD_CHECK = false

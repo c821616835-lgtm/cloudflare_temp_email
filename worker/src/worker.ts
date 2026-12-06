@@ -15,6 +15,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { checkAdminPassword, verifyAdminRoleToken } from './admin_auth';
 
 const API_PATHS = [
 	"/api/",
@@ -226,45 +227,42 @@ app.use('/user_api/*', async (c, next) => {
 });
 // admin auth
 app.use('/admin/*', async (c, next) => {
-
-	// check header x-admin-auth
-	const adminPasswords = getAdminPasswords(c);
-	if (adminPasswords && adminPasswords.length > 0) {
-		const adminAuth = c.req.raw.headers.get("x-admin-auth");
-		if (adminAuth && adminPasswords.includes(adminAuth)) {
-			await next();
-			return;
-		}
-	}
 	const lang = c.req.raw.headers.get("x-lang") || c.env.DEFAULT_LANG;
 	const msgs = i18n.getMessages(lang);
-	// check if user is admin
-	const access_token = c.req.raw.headers.get("x-user-access-token");
-	if (c.env.ADMIN_USER_ROLE && access_token) {
-		try {
-			const payload = await Jwt.verify(access_token, c.env.JWT_SECRET, "HS256");
-			// check expired
-			if (!payload.exp) return c.text(msgs.UserAcceesTokenExpiredMsg, 401);
-			// exp is in seconds
-			if (payload.exp < Math.floor(Date.now() / 1000)) {
-				return c.text(msgs.UserAcceesTokenExpiredMsg, 401)
-			}
-			if (payload.user_role !== c.env.ADMIN_USER_ROLE) {
-				return c.text(msgs.UserRoleIsNotAdminMsg, 401)
-			}
-			await next();
-			return;
-		} catch (e) {
-			console.error(e);
-		}
-	}
 
-	// disable admin api check
-	if (getBooleanValue(c.env.DISABLE_ADMIN_PASSWORD_CHECK)) {
+	// check if user is admin
+	const roleTokenResult = await verifyAdminRoleToken(c);
+	if (roleTokenResult === true) {
+		c.set("adminAuthMethod", "role");
 		await next();
 		return;
 	}
 
+	// disable admin api check
+	if (getBooleanValue(c.env.DISABLE_ADMIN_PASSWORD_CHECK)) {
+		c.set("adminAuthMethod", "disabled");
+		await next();
+		return;
+	}
+
+	// check header x-admin-auth
+	const adminPasswords = getAdminPasswords(c);
+	const adminAuth = c.req.raw.headers.get("x-admin-auth");
+	if (adminAuth && adminPasswords.length > 0) {
+		const result = await checkAdminPassword(c, adminAuth, adminPasswords);
+		if (result === "locked") {
+			return c.text(msgs.AdminAuthLockedMsg, 429);
+		}
+		if (result === "ok") {
+			c.set("adminAuthMethod", "password");
+			await next();
+			return;
+		}
+	}
+
+	if (typeof roleTokenResult === "string") {
+		return c.text(roleTokenResult, 401);
+	}
 	return c.text(msgs.NeedAdminPasswordMsg, 401)
 });
 

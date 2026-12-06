@@ -197,21 +197,35 @@ export const getPasswords = (c: Context<HonoCustomType>): string[] => {
     return c.env.PASSWORDS.filter((item) => item.length > 0);
 }
 
+// Every sample value shown for ADMIN_PASSWORDS in wrangler.toml.template and the docs is shorter than this.
+export const MIN_ADMIN_PASSWORD_LENGTH = 8;
+
 export const getAdminPasswords = (c: Context<HonoCustomType>): string[] => {
     if (!c.env.ADMIN_PASSWORDS) {
         return [];
     }
+    let passwords: unknown = c.env.ADMIN_PASSWORDS;
     // check if ADMIN_PASSWORDS is an array, if not use json.parse
-    if (!Array.isArray(c.env.ADMIN_PASSWORDS)) {
+    if (!Array.isArray(passwords)) {
         try {
-            const res = JSON.parse(c.env.ADMIN_PASSWORDS) as string[];
-            return res.filter((item) => item.length > 0);
+            passwords = JSON.parse(c.env.ADMIN_PASSWORDS as string);
         } catch (e) {
             console.error("Failed to parse ADMIN_PASSWORDS", e);
             return [];
         }
     }
-    return c.env.ADMIN_PASSWORDS.filter((item) => item.length > 0);
+    if (!Array.isArray(passwords)) {
+        console.error("ADMIN_PASSWORDS must be a list of strings");
+        return [];
+    }
+    const valid = passwords.filter(
+        (item): item is string => typeof item === "string"
+            && item.length >= MIN_ADMIN_PASSWORD_LENGTH
+    );
+    if (valid.length < passwords.length) {
+        console.warn(`Ignoring ADMIN_PASSWORDS entries that are not strings of at least ${MIN_ADMIN_PASSWORD_LENGTH} characters`);
+    }
+    return valid;
 }
 
 export const getEnvStringList = (value: string | string[] | undefined): string[] => {
