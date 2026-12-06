@@ -1,7 +1,7 @@
 import { Context } from "hono";
 import { Jwt } from 'hono/utils/jwt'
 import { CONSTANTS } from "../constants";
-import { bindTelegramAddress, jwtListToAddressData, tgUserNewAddress, unbindTelegramAddress } from "./common";
+import { bindTelegramAddress, getTelegramJwtList, jwtListToAddressData, tgUserNewAddress, unbindTelegramAddress } from "./common";
 import { checkCfTurnstile } from "../utils";
 import { TelegramSettings } from "./settings";
 import i18n from "../i18n";
@@ -63,8 +63,7 @@ async function getTelegramBindAddress(c: Context<HonoCustomType>): Promise<Respo
     const { initData } = await c.req.json();
     try {
         const userId = await checkTelegramAuth(c, initData);
-        // get the address list from the KV
-        const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+        const jwtList = await getTelegramJwtList(c, userId);
         const res = [];
         for (const jwt of jwtList) {
             try {
@@ -131,7 +130,7 @@ async function getMail(c: Context<HonoCustomType>): Promise<Response> {
     const { initData, mailId } = await c.req.json();
     try {
         const userId = await checkTelegramAuth(c, initData);
-        const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+        const jwtList = await getTelegramJwtList(c, userId);
         const { addressList, addressIdMap } = await jwtListToAddressData(c, jwtList);
         const result = await c.env.DB.prepare(
             `SELECT * FROM raw_mails where id = ?`

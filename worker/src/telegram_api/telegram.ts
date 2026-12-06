@@ -6,7 +6,7 @@ import { callbackQuery } from "telegraf/filters";
 import { CONSTANTS } from "../constants";
 import { getDomains, getJsonObjectValue, getStringValue } from '../utils';
 import { TelegramSettings } from "./settings";
-import { bindTelegramAddress, deleteTelegramAddress, jwtListToAddressData, tgUserNewAddress, unbindTelegramAddress, unbindTelegramByAddress } from "./common";
+import { bindTelegramAddress, deleteTelegramAddress, getTelegramJwtList, jwtListToAddressData, removeTelegramJwts, tgUserNewAddress, unbindTelegramAddress, unbindTelegramByAddress } from "./common";
 import { commonParseMail } from "../common";
 import { UserFromGetMe } from "telegraf/types";
 
@@ -177,7 +177,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
             return await ctx.reply("无法获取用户信息");
         }
         try {
-            const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+            const jwtList = await getTelegramJwtList(c, userId.toString());
             const { addressList } = await jwtListToAddressData(c, jwtList);
             return await ctx.reply(`地址列表:\n\n`
                 + addressList.map(a => `地址: ${a}`).join("\n")
@@ -193,10 +193,9 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
             return await ctx.reply("无法获取用户信息");
         }
         try {
-            const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+            const jwtList = await getTelegramJwtList(c, userId.toString());
             const { invalidJwtList } = await jwtListToAddressData(c, jwtList);
-            const newJwtList = jwtList.filter(jwt => !invalidJwtList.includes(jwt));
-            await c.env.KV.put(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, JSON.stringify(newJwtList));
+            const newJwtList = await removeTelegramJwts(c, userId.toString(), invalidJwtList);
             const { addressList } = await jwtListToAddressData(c, newJwtList);
             return await ctx.reply(`清理无效地址成功:\n\n`
                 + `当前地址列表:\n\n`
@@ -212,7 +211,7 @@ export function newTelegramBot(c: Context<HonoCustomType>, token: string): Teleg
         if (!userId) {
             return await ctx.reply("无法获取用户信息");
         }
-        const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+        const jwtList = await getTelegramJwtList(c, userId.toString());
         const { addressList, addressIdMap } = await jwtListToAddressData(c, jwtList);
         if (!queryAddress && addressList.length > 0) {
             queryAddress = addressList[0];
