@@ -15,6 +15,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { checkSharedPassword } from './auth_lockout';
 
 const API_PATHS = [
 	"/api/",
@@ -152,9 +153,13 @@ app.use('/api/*', async (c, next) => {
 	const passwords = getPasswords(c);
 	if (passwords && passwords.length > 0) {
 		const auth = c.req.raw.headers.get("x-custom-auth");
-		if (!auth || !passwords.includes(auth)) {
+		const result = auth ? await checkSharedPassword(c, "site", passwords, auth) : "invalid";
+		if (result !== "ok") {
 			const lang = c.req.raw.headers.get("x-lang") || c.env.DEFAULT_LANG;
 			const messages = i18n.getMessages(lang);
+			if (result === "locked") {
+				return c.text(messages.TooManyPasswordAttemptsMsg, 429)
+			}
 			return c.text(messages.CustomAuthPasswordMsg, 401)
 		}
 	}
@@ -228,16 +233,22 @@ app.use('/user_api/*', async (c, next) => {
 app.use('/admin/*', async (c, next) => {
 
 	// check header x-admin-auth
+	const lang = c.req.raw.headers.get("x-lang") || c.env.DEFAULT_LANG;
+	const msgs = i18n.getMessages(lang);
 	const adminPasswords = getAdminPasswords(c);
 	if (adminPasswords && adminPasswords.length > 0) {
 		const adminAuth = c.req.raw.headers.get("x-admin-auth");
-		if (adminAuth && adminPasswords.includes(adminAuth)) {
-			await next();
-			return;
+		if (adminAuth) {
+			const result = await checkSharedPassword(c, "admin", adminPasswords, adminAuth);
+			if (result === "locked") {
+				return c.text(msgs.TooManyPasswordAttemptsMsg, 429)
+			}
+			if (result === "ok") {
+				await next();
+				return;
+			}
 		}
 	}
-	const lang = c.req.raw.headers.get("x-lang") || c.env.DEFAULT_LANG;
-	const msgs = i18n.getMessages(lang);
 	// check if user is admin
 	const access_token = c.req.raw.headers.get("x-user-access-token");
 	if (c.env.ADMIN_USER_ROLE && access_token) {

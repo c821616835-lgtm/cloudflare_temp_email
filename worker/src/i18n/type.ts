@@ -4,6 +4,7 @@ export type LocaleMessages = {
     UserAcceesTokenExpiredMsg: string
     UserRoleIsNotAdminMsg: string
     NeedAdminPasswordMsg: string
+    TooManyPasswordAttemptsMsg: string
 
     KVNotAvailableMsg: string
     DBNotAvailableMsg: string
