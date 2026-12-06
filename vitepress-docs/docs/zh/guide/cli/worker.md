@@ -63,7 +63,8 @@ DOMAINS = ["xxx.xxx1" , "xxx.xxx2"]
 JWT_SECRET = "xxx"
 
 # admin 控制台密码, 不配置则不允许访问控制台
-# ADMIN_PASSWORDS = ["123", "456"]
+# 请使用较长的随机值 (例如 `openssl rand -hex 32`), 同一 IP 连续 5 次密码错误会被锁定
+# ADMIN_PASSWORDS = ["<long-random-admin-password>"]
 
 # 是否允许用户创建邮件, 不配置则不允许
 ENABLE_USER_CREATE_EMAIL = true

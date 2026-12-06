@@ -88,9 +88,10 @@ PREFIX = "tmp" # The mailbox name prefix to be processed
 # address name replace REGEX, if not set, the default is [^a-z0-9]
 # ADDRESS_REGEX = "[^a-z0-9]"
 # If you want your site to be private, uncomment below and change your password
-# PASSWORDS = ["123", "456"]
+# Use long random values (e.g. `openssl rand -hex 32`), clients are locked out after 5 wrong guesses per IP
+# PASSWORDS = ["<long-random-site-password>"]
 # admin console password, if not configured, access to the console is not allowed
-# ADMIN_PASSWORDS = ["123", "456"]
+# ADMIN_PASSWORDS = ["<long-random-admin-password>"]
 # warning: no password or user check for admin portal
 # DISABLE_ADMIN_PASSWORD_CHECK = false
 # admin contact information. If not configured, it will not be displayed. Any string can be configured.

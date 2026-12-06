@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import utils from './utils';
 import { CONSTANTS } from './constants';
 import { isS3Enabled } from './mails_api/s3_attachment';
+import { checkSharedPassword } from './auth_lockout';
+import i18n from './i18n';
 
 const api = new Hono<HonoCustomType>
 
@@ -12,7 +14,12 @@ api.get('/open_api/settings', async (c) => {
     const passwords = utils.getPasswords(c);
     if (passwords && passwords.length > 0) {
         const auth = c.req.raw.headers.get("x-custom-auth");
-        needAuth = !auth || !passwords.includes(auth);
+        const result = auth ? await checkSharedPassword(c, "site", passwords, auth) : "invalid";
+        if (result === "locked") {
+            const msgs = i18n.getMessages(c.req.raw.headers.get("x-lang") || c.env.DEFAULT_LANG);
+            return c.text(msgs.TooManyPasswordAttemptsMsg, 429);
+        }
+        needAuth = result !== "ok";
     }
 
     return c.json({
