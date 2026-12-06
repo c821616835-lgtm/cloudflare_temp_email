@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |Telegram| 绑定地址数量上限 `TG_MAX_ADDRESS` 改为在 `D1` 中原子校验, 修复并发创建/绑定可超出上限的问题, 新增 `telegram_address_binding` 表 (`db/2026-12-06-patch.sql`, worker 首次使用时也会自动创建), 已有 KV 绑定列表会自动导入
 
 ## v1.0.6
 
