@@ -107,7 +107,8 @@ type Variables = {
     userPayload: UserPayload,
     userRolePayload: string | undefined | null,
     jwtPayload: JwtPayload,
-    lang: string | undefined | null
+    lang: string | undefined | null,
+    adminAuthMethod: "role" | "password" | "disabled" | undefined
 }
 
 type HonoCustomType = {

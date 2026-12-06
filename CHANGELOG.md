@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |Admin| 管理员密码同一 IP 错误 5 次后锁定 15 分钟, 忽略少于 8 个字符的 `ADMIN_PASSWORDS`; 生成邮箱凭证、重置密码、修改角色、绑定地址、OAuth2 设置需要 `ADMIN_USER_ROLE` 角色登录
 
 ## v1.0.6
 

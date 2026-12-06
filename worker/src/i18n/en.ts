@@ -6,6 +6,8 @@ const messages: LocaleMessages = {
     UserAcceesTokenExpiredMsg: "Your access token has expired, please refresh the page",
     UserRoleIsNotAdminMsg: "Your user role is not admin, no access to visit this page",
     NeedAdminPasswordMsg: "You need to provide the admin password to access this page",
+    AdminAuthLockedMsg: "Too many failed admin password attempts, please try again in 15 minutes",
+    AdminRoleRequiredMsg: "This action requires logging in as a user with the admin role (ADMIN_USER_ROLE), the admin password alone is not enough",
 
     KVNotAvailableMsg: "KV is not available, please contact the administrator",
     DBNotAvailableMsg: "DB is not available, please contact the administrator",
