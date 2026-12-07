@@ -1,0 +1,27 @@
+name = "cloudflare_temp_email"
+main = "src/worker.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = [ "nodejs_compat" ]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "temp-email-test"
+database_id = "00000000-0000-0000-0000-000000000001"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "00000000-0000-0000-0000-000000000002"
+
+[vars]
+JWT_SECRET = "placeholder-jwt-secret"
+DOMAINS = ["example.test"]
+DEFAULT_DOMAINS = ["example.test"]
+PREFIX = ""
+ADMIN_PASSWORDS = ["placeholder-admin-auth"]
+ENABLE_USER_CREATE_EMAIL = true
+ENABLE_USER_DELETE_EMAIL = true
+ENABLE_AUTO_REPLY = true
+ENABLE_WEBHOOK = true
+ENABLE_ADDRESS_PASSWORD = true
+DEFAULT_SEND_BALANCE = 5
+BLACK_LIST = ""
