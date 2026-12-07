@@ -140,7 +140,11 @@ const checkoutUserRolePayload = async (
 			return;
 		}
 		if (typeof payload?.user_role !== "string") return;
-		c.set("userRolePayload", payload.user_role);
+		if (typeof payload?.user_id !== "number") return;
+		c.set("userRolePayload", {
+			user_id: payload.user_id,
+			user_role: payload.user_role,
+		});
 	} catch (e) {
 		console.error(e);
 	}

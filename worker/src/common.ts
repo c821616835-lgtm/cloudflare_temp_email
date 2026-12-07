@@ -1,7 +1,7 @@
 import { Context } from 'hono';
 import { Jwt } from 'hono/utils/jwt'
 
-import { getBooleanValue, getDomains, getStringValue, getIntValue, getUserRoles, getDefaultDomains, getJsonSetting, getAnotherWorkerList, hashPassword } from './utils';
+import { getBooleanValue, getDomains, getStringValue, getIntValue, getUserRoles, getDefaultDomains, getJsonSetting, getAnotherWorkerList, hashPassword, getSplitStringListValue } from './utils';
 import { unbindTelegramByAddress } from './telegram_api/common';
 import { CONSTANTS } from './constants';
 import { AdminWebhookSettings, WebhookMail, WebhookSettings } from './models';
@@ -452,6 +452,25 @@ export const commonGetUserRole = async (
         `SELECT role_text FROM user_roles where user_id = ?`
     ).bind(user_id).first<string | undefined | null>("role_text");
     return role_text ? user_roles.find((r) => r.role === role_text) : null;
+}
+
+// A no-limit send role only covers mailboxes bound to the role token's own user,
+// and never overrides send access an administrator has disabled.
+export const isNoLimitSendRoleForAddress = async (
+    c: Context<HonoCustomType>, address: string
+): Promise<boolean> => {
+    const rolePayload = c.get("userRolePayload");
+    if (!rolePayload || !address) return false;
+    const noLimitRoles = getSplitStringListValue(c.env.NO_LIMIT_SEND_ROLE);
+    if (!noLimitRoles.includes(rolePayload.user_role)) return false;
+    const row = await c.env.DB.prepare(
+        `SELECT s.enabled AS enabled FROM address a`
+        + ` JOIN users_address ua ON ua.address_id = a.id`
+        + ` LEFT JOIN address_sender s ON s.address = a.name`
+        + ` WHERE a.name = ? AND ua.user_id = ?`
+    ).bind(address, rolePayload.user_id).first<{ enabled: number | null }>();
+    if (!row) return false;
+    return row.enabled === null || row.enabled === undefined || Number(row.enabled) === 1;
 }
 
 export const getAddressPrefix = async (c: Context<HonoCustomType>): Promise<string | undefined> => {

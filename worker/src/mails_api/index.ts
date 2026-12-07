@@ -1,8 +1,8 @@
 import { Context, Hono } from 'hono'
 
 import i18n from '../i18n';
-import { getBooleanValue, getJsonSetting, checkCfTurnstile, getStringValue, getSplitStringListValue } from '../utils';
-import { newAddress, handleListQuery, deleteAddressWithData, getAddressPrefix, getAllowDomains, updateAddressUpdatedAt, generateRandomName } from '../common'
+import { getBooleanValue, getJsonSetting, checkCfTurnstile, getStringValue } from '../utils';
+import { newAddress, handleListQuery, deleteAddressWithData, getAddressPrefix, getAllowDomains, updateAddressUpdatedAt, generateRandomName, isNoLimitSendRoleForAddress } from '../common'
 import { CONSTANTS } from '../constants'
 import auto_reply from './auto_reply'
 import webhook_settings from './webhook_settings';
@@ -63,7 +63,6 @@ api.delete('/api/mails/:id', async (c) => {
 
 api.get('/api/settings', async (c) => {
     const { address, address_id } = c.get("jwtPayload")
-    const user_role = c.get("userRolePayload")
     const lang = c.get("lang") || c.env.DEFAULT_LANG;
     const msgs = i18n.getMessages(lang);
     if (address_id && address_id > 0) {
@@ -94,8 +93,7 @@ api.get('/api/settings', async (c) => {
 
     await updateAddressUpdatedAt(c, address);
 
-    const no_limit_roles = getSplitStringListValue(c.env.NO_LIMIT_SEND_ROLE);
-    const is_no_limit_send_balance = user_role && no_limit_roles.includes(user_role);
+    const is_no_limit_send_balance = await isNoLimitSendRoleForAddress(c, address);
     const balance = is_no_limit_send_balance ? 99999 : await c.env.DB.prepare(
         `SELECT balance FROM address_sender where address = ? and enabled = 1`
     ).bind(address).first("balance");

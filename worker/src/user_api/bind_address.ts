@@ -57,8 +57,10 @@ const UserBindAddressModule = {
         // check if binded address count
         const value = await getJsonSetting(c, CONSTANTS.USER_SETTINGS_KEY);
         const settings = new UserSettings(value);
-        // get user role
-        const userRole = c.get("userRolePayload");
+        // a role token only grants its role to the user it was issued to
+        const rolePayload = c.get("userRolePayload");
+        const userRole = rolePayload && Number(rolePayload.user_id) === Number(user_id)
+            ? rolePayload.user_role : null;
         // check role-based max address count first, fallback to global settings
         const maxAddressCount = await getMaxAddressCount(c, userRole, settings);
         if (maxAddressCount > 0) {

@@ -103,9 +103,14 @@ type UserPayload = {
     iat: number
 }
 
+type UserRolePayload = {
+    user_id: number
+    user_role: string
+}
+
 type Variables = {
     userPayload: UserPayload,
-    userRolePayload: string | undefined | null,
+    userRolePayload: UserRolePayload | undefined | null,
     jwtPayload: JwtPayload,
     lang: string | undefined | null
 }
