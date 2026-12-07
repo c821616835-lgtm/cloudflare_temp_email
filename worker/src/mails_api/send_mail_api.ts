@@ -6,7 +6,7 @@ import { WorkerMailer, WorkerMailerOptions } from 'worker-mailer';
 
 import i18n from '../i18n';
 import { CONSTANTS } from '../constants'
-import { getJsonSetting, getDomains, getIntValue, getBooleanValue, getStringValue, getJsonObjectValue, getSplitStringListValue } from '../utils';
+import { getJsonSetting, getDomains, getIntValue, getBooleanValue, getStringValue, getJsonObjectValue, getSplitStringListValue, getJwtSecret } from '../utils';
 import { GeoData } from '../models'
 import { handleListQuery } from '../common'
 
@@ -255,7 +255,7 @@ api.post('/api/send_mail', async (c) => {
 api.post('/external/api/send_mail', async (c) => {
     const { token } = await c.req.json();
     try {
-        const { address } = await Jwt.verify(token, c.env.JWT_SECRET, "HS256");
+        const { address } = await Jwt.verify(token, getJwtSecret(c), "HS256");
         if (!address) {
             return c.text("No address", 400)
         }

@@ -58,7 +58,10 @@ DOMAINS = ["xxx.xxx1" , "xxx.xxx2"] # all domain names
 #    { domains = ["xxx.xxx1" , "xxx.xxx2"], role = "vip", prefix = "vip" },
 #    { domains = ["xxx.xxx1" , "xxx.xxx2"], role = "admin", prefix = "" },
 # ]
-JWT_SECRET = "xxx"
+# JWT_SECRET is required: a random string of at least 32 characters used to sign login tokens.
+# The worker refuses to start serving requests with a missing or shorter value.
+# Set it as a secret instead of writing it here, e.g.
+#   openssl rand -base64 48 | pnpm wrangler secret put JWT_SECRET
 BLACK_LIST = ""
 # Allow users to create email addresses
 ENABLE_USER_CREATE_EMAIL = true

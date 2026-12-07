@@ -26,7 +26,7 @@ export default {
             "DOMAINS": utils.getDomains(c),
             "DOMAIN_LABELS": utils.getStringArray(c.env.DOMAIN_LABELS),
 
-            "HAS_JWT_SECRET": !!utils.getStringValue(c.env.JWT_SECRET),
+            "HAS_JWT_SECRET": utils.isJwtSecretValid(c.env.JWT_SECRET),
 
             "ADMIN_USER_ROLE": utils.getStringValue(c.env.ADMIN_USER_ROLE),
             "USER_DEFAULT_ROLE": utils.getStringValue(c.env.USER_DEFAULT_ROLE),

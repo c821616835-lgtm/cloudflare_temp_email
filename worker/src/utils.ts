@@ -68,6 +68,22 @@ export const getStringValue = (value: any): string => {
     return "";
 }
 
+export const MIN_JWT_SECRET_LENGTH = 32;
+
+export const isJwtSecretValid = (value: any): boolean => {
+    return getStringValue(value).trim().length >= MIN_JWT_SECRET_LENGTH;
+}
+
+export const getJwtSecret = (c: Context<HonoCustomType>): string => {
+    const secret = c.env.JWT_SECRET;
+    if (!isJwtSecretValid(secret)) {
+        throw new Error(
+            `JWT_SECRET must be a random string of at least ${MIN_JWT_SECRET_LENGTH} characters`
+        );
+    }
+    return secret;
+}
+
 export const getSplitStringListValue = (
     value: any, demiliter: string = ","
 ): string[] => {
@@ -308,6 +324,8 @@ export default {
     getSetting,
     saveSetting,
     getStringValue,
+    isJwtSecretValid,
+    getJwtSecret,
     getSplitStringListValue,
     getBooleanValue,
     getIntValue,

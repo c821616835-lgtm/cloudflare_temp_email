@@ -1,5 +1,6 @@
 import { Context } from 'hono';
 import { Jwt } from 'hono/utils/jwt'
+import { getJwtSecret } from '../utils';
 import {
     generateRegistrationOptions,
     verifyRegistrationResponse,
@@ -55,7 +56,7 @@ export default {
             user_email: user.user_email,
             user_id: user.user_id,
             iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        }, getJwtSecret(c), "HS256")
         // Use SimpleWebAuthn's handy function to create registration options.
         const options = await generateRegistrationOptions({
             rpName: c.env.TITLE || "Temp Mail",
@@ -77,7 +78,7 @@ export default {
         const verification = await verifyRegistrationResponse({
             response: credential,
             expectedChallenge: async (challenge: string) => {
-                const payload = await Jwt.verify(atob(challenge), c.env.JWT_SECRET, "HS256");
+                const payload = await Jwt.verify(atob(challenge), getJwtSecret(c), "HS256");
                 if (!payload || !payload.iat) return false;
                 // check iad is not older than 5 minutes
                 if (Math.floor(Date.now() / 1000) - payload.iat > 300) return false;
@@ -122,7 +123,7 @@ export default {
         const challenge = await Jwt.sign({
             domain,
             iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        }, getJwtSecret(c), "HS256")
         const options: PublicKeyCredentialRequestOptionsJSON = await generateAuthenticationOptions({
             rpID: domain,
             challenge: challenge,
@@ -149,7 +150,7 @@ export default {
         const verification = await verifyAuthenticationResponse({
             response: credential,
             expectedChallenge: async (challenge: string) => {
-                const payload = await Jwt.verify(atob(challenge), c.env.JWT_SECRET, "HS256");
+                const payload = await Jwt.verify(atob(challenge), getJwtSecret(c), "HS256");
                 if (!payload || !payload.iat) return false;
                 // check iad is not older than 5 minutes
                 if (Math.floor(Date.now() / 1000) - payload.iat > 300) return false;
@@ -195,7 +196,7 @@ export default {
             // 90 days expire in seconds
             exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
             iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        }, getJwtSecret(c), "HS256")
         return c.json({
             jwt: jwt
         })

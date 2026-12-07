@@ -59,8 +59,10 @@ compatibility_flags = [ "nodejs_compat" ]
 PREFIX = "tmp"
 # 用于临时邮箱的所有域名, 支持多个域名
 DOMAINS = ["xxx.xxx1" , "xxx.xxx2"]
-# 用于生成 jwt 的密钥, jwt 用于给用户登录以及鉴权
-JWT_SECRET = "xxx"
+# JWT_SECRET 必填: 用于生成 jwt 的密钥, jwt 用于给用户登录以及鉴权
+# 必须是至少 32 个字符的随机字符串, 否则 worker 会拒绝请求
+# 请使用 secret 配置, 不要写在此文件中, 例如:
+#   openssl rand -base64 48 | pnpm wrangler secret put JWT_SECRET
 
 # admin 控制台密码, 不配置则不允许访问控制台
 # ADMIN_PASSWORDS = ["123", "456"]

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { Jwt } from 'hono/utils/jwt'
 
 import i18n from '../i18n'
-import { sendAdminInternalMail, getJsonSetting, saveSetting, getUserRoles, getBooleanValue, hashPassword } from '../utils'
+import { sendAdminInternalMail, getJsonSetting, saveSetting, getUserRoles, getBooleanValue, hashPassword, getJwtSecret } from '../utils'
 import { newAddress, handleListQuery } from '../common'
 import { CONSTANTS } from '../constants'
 import cleanup_api from './cleanup_api'
@@ -127,7 +127,7 @@ api.get('/admin/show_password/:id', async (c) => {
     const jwt = await Jwt.sign({
         address: name,
         address_id: id
-    }, c.env.JWT_SECRET, "HS256")
+    }, getJwtSecret(c), "HS256")
     return c.json({
         jwt: jwt
     })

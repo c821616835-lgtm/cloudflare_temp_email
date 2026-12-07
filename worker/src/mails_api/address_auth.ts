@@ -1,6 +1,6 @@
 import { Context } from 'hono';
 import i18n from '../i18n';
-import { getBooleanValue, hashPassword } from '../utils';
+import { getBooleanValue, hashPassword, getJwtSecret } from '../utils';
 import { Jwt } from 'hono/utils/jwt';
 
 export default {
@@ -69,7 +69,7 @@ export default {
         const jwt = await Jwt.sign({
             address: address.name,
             address_id: address.id
-        }, c.env.JWT_SECRET, "HS256");
+        }, getJwtSecret(c), "HS256");
 
         return c.json({
             jwt: jwt,

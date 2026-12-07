@@ -1,7 +1,7 @@
 import { Context } from "hono";
 import { Jwt } from "hono/utils/jwt";
 import { CONSTANTS } from "../constants";
-import { getBooleanValue, getIntValue, getJsonSetting } from "../utils";
+import { getBooleanValue, getIntValue, getJsonSetting, getJwtSecret } from "../utils";
 import { deleteAddressWithData, newAddress, generateRandomName } from "../common";
 
 export const tgUserNewAddress = async (
@@ -57,7 +57,7 @@ export const jwtListToAddressData = async (
     const invalidJwtList = [] as string[];
     for (const jwt of jwtList) {
         try {
-            const { address, address_id } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
+            const { address, address_id } = await Jwt.verify(jwt, getJwtSecret(c), "HS256");
             const name = await c.env.DB.prepare(
                 `SELECT name FROM address WHERE id = ? `
             ).bind(address_id).first("name");
@@ -80,7 +80,7 @@ export const jwtListToAddressData = async (
 export const bindTelegramAddress = async (
     c: Context<HonoCustomType>, userId: string, jwt: string
 ): Promise<string> => {
-    const { address } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
+    const { address } = await Jwt.verify(jwt, getJwtSecret(c), "HS256");
     if (!address) {
         throw Error("无效凭证");
     }
@@ -105,7 +105,7 @@ export const unbindTelegramAddress = async (
     const newJwtList = [];
     for (const jwt of jwtList) {
         try {
-            const { address: kvAddress } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
+            const { address: kvAddress } = await Jwt.verify(jwt, getJwtSecret(c), "HS256");
             if (kvAddress == address) {
                 continue;
             }

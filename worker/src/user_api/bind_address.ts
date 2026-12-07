@@ -2,7 +2,7 @@ import { Context } from 'hono';
 import { Jwt } from 'hono/utils/jwt'
 
 import { UserSettings, RoleAddressConfig } from "../models";
-import { getJsonSetting } from "../utils"
+import { getJsonSetting, getJwtSecret } from "../utils"
 import { CONSTANTS } from "../constants";
 import { unbindTelegramByAddress } from '../telegram_api/common';
 import i18n from '../i18n';
@@ -187,7 +187,7 @@ const UserBindAddressModule = {
         const jwt = await Jwt.sign({
             address: name,
             address_id: address_id
-        }, c.env.JWT_SECRET, "HS256")
+        }, getJwtSecret(c), "HS256")
         return c.json({
             jwt: jwt
         })
