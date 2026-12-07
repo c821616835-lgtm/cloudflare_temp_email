@@ -136,7 +136,6 @@ export const newAddress = async (
     name = name.trim().replace(getNameRegex(c), '')
     // check name
     if (enableCheckNameRegex) {
-        await checkNameBlockList(c, name);
         checkNameRegex(c, name);
     }
     // name min length min 1
@@ -161,6 +160,10 @@ export const newAddress = async (
         name = addressPrefix.trim() + name;
     } else if (enablePrefix) {
         name = getStringValue(c.env.PREFIX).trim() + name;
+    }
+    // the block list must see the final local part, prefix included
+    if (enableCheckNameRegex) {
+        await checkNameBlockList(c, name);
     }
     // check domain
     const allowDomains = checkAllowDomains ? await getAllowDomains(c) : getDomains(c);
@@ -224,10 +227,13 @@ const checkNameBlockList = async (
     } catch (error) {
         console.error(error);
     }
-    if (blockList.some((item) => name.includes(item))) {
+    const foldedName = foldNameForBlockList(name);
+    if (blockList.some((item) => foldedName.includes(foldNameForBlockList(String(item))))) {
         throw new Error(`Name[${name}]is blocked`);
     }
 }
+
+const foldNameForBlockList = (value: string): string => value.normalize("NFKC").toLowerCase();
 
 export const cleanup = async (
     c: Context<HonoCustomType>,
