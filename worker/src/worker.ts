@@ -1,4 +1,4 @@
-import { Context, Hono } from 'hono'
+import { Context, Hono, Next } from 'hono'
 import { cors } from 'hono/cors';
 import { jwt } from 'hono/jwt'
 import { Jwt } from 'hono/utils/jwt'
@@ -15,6 +15,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { getAddressByTokenPayload } from './common';
 
 const API_PATHS = [
 	"/api/",
@@ -146,6 +147,30 @@ const checkoutUserRolePayload = async (
 	}
 }
 
+const addressJwtAuth = async (
+	c: Context<HonoCustomType>,
+	next: Next
+): Promise<Response | void> => {
+	const lang = c.get("lang") || c.env.DEFAULT_LANG;
+	const msgs = i18n.getMessages(lang);
+	let addressBound = false;
+	try {
+		await jwt({ secret: c.env.JWT_SECRET, alg: "HS256" })(c, async () => {
+			const boundAddress = await getAddressByTokenPayload(c, c.get("jwtPayload"));
+			if (!boundAddress) return;
+			addressBound = true;
+			c.set("jwtPayload", boundAddress);
+			await next();
+		});
+	} catch (e) {
+		console.warn(e);
+		return c.text(msgs.InvalidAddressCredentialMsg, 401)
+	}
+	if (!addressBound) {
+		return c.text(msgs.InvalidAddressCredentialMsg, 401)
+	}
+}
+
 // api auth
 app.use('/api/*', async (c, next) => {
 	// check header x-custom-auth
@@ -173,14 +198,7 @@ app.use('/api/*', async (c, next) => {
 		return;
 	}
 
-	try {
-		return await jwt({ secret: c.env.JWT_SECRET, alg: "HS256" })(c, next);
-	} catch (e) {
-		console.warn(e);
-		const lang = c.get("lang") || c.env.DEFAULT_LANG;
-		const msgs = i18n.getMessages(lang);
-		return c.text(msgs.InvalidAddressCredentialMsg, 401)
-	}
+	return await addressJwtAuth(c, next);
 });
 // user_api auth
 app.use('/user_api/*', async (c, next) => {
@@ -220,7 +238,7 @@ app.use('/user_api/*', async (c, next) => {
 	if (c.req.path.startsWith('/user_api/bind_address')
 		&& c.req.method === 'POST'
 	) {
-		return jwt({ secret: c.env.JWT_SECRET, alg: "HS256" })(c, next);
+		return await addressJwtAuth(c, next);
 	}
 	await next();
 });

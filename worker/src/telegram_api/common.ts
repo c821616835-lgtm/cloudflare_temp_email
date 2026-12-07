@@ -2,7 +2,7 @@ import { Context } from "hono";
 import { Jwt } from "hono/utils/jwt";
 import { CONSTANTS } from "../constants";
 import { getBooleanValue, getIntValue, getJsonSetting } from "../utils";
-import { deleteAddressWithData, newAddress, generateRandomName } from "../common";
+import { deleteAddressWithData, newAddress, generateRandomName, getAddressByTokenPayload } from "../common";
 
 export const tgUserNewAddress = async (
     c: Context<HonoCustomType>, userId: string, address: string
@@ -57,17 +57,15 @@ export const jwtListToAddressData = async (
     const invalidJwtList = [] as string[];
     for (const jwt of jwtList) {
         try {
-            const { address, address_id } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
-            const name = await c.env.DB.prepare(
-                `SELECT name FROM address WHERE id = ? `
-            ).bind(address_id).first("name");
-            if (!name) {
+            const payload = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
+            const boundAddress = await getAddressByTokenPayload(c, payload);
+            if (!boundAddress) {
                 addressList.push("无效地址");
                 invalidJwtList.push(jwt);
                 continue;
             }
-            addressList.push(address as string);
-            addressIdMap[address as string] = address_id as number;
+            addressList.push(boundAddress.address);
+            addressIdMap[boundAddress.address] = boundAddress.address_id;
         } catch (e) {
             addressList.push("无效凭证");
             invalidJwtList.push(jwt);
@@ -80,14 +78,16 @@ export const jwtListToAddressData = async (
 export const bindTelegramAddress = async (
     c: Context<HonoCustomType>, userId: string, jwt: string
 ): Promise<string> => {
-    const { address } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
-    if (!address) {
+    const payload = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
+    const boundAddress = await getAddressByTokenPayload(c, payload);
+    if (!boundAddress) {
         throw Error("无效凭证");
     }
+    const address = boundAddress.address;
     const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
     const { addressIdMap } = await jwtListToAddressData(c, jwtList);
-    if (address as string in addressIdMap) {
-        return address as string;
+    if (address in addressIdMap) {
+        return address;
     }
     if (jwtList.length >= getIntValue(c.env.TG_MAX_ADDRESS, 5)) {
         throw Error("绑定地址数量已达上限, 请先 /cleaninvalidaddress");
@@ -95,7 +95,7 @@ export const bindTelegramAddress = async (
     await c.env.KV.put(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, JSON.stringify([...jwtList, jwt]));
     // for mail push to telegram
     await c.env.KV.put(`${CONSTANTS.TG_KV_PREFIX}:${address}`, userId.toString());
-    return address as string;
+    return address;
 }
 
 export const unbindTelegramAddress = async (

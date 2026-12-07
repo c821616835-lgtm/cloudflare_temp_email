@@ -8,7 +8,7 @@ import i18n from '../i18n';
 import { CONSTANTS } from '../constants'
 import { getJsonSetting, getDomains, getIntValue, getBooleanValue, getStringValue, getJsonObjectValue, getSplitStringListValue } from '../utils';
 import { GeoData } from '../models'
-import { handleListQuery } from '../common'
+import { handleListQuery, getAddressByTokenPayload } from '../common'
 
 
 export const api = new Hono<HonoCustomType>()
@@ -254,13 +254,21 @@ api.post('/api/send_mail', async (c) => {
 
 api.post('/external/api/send_mail', async (c) => {
     const { token } = await c.req.json();
+    const lang = c.get("lang") || c.env.DEFAULT_LANG;
+    const msgs = i18n.getMessages(lang);
+    let boundAddress: JwtPayload | null = null;
     try {
-        const { address } = await Jwt.verify(token, c.env.JWT_SECRET, "HS256");
-        if (!address) {
-            return c.text("No address", 400)
-        }
+        const payload = await Jwt.verify(token, c.env.JWT_SECRET, "HS256");
+        boundAddress = await getAddressByTokenPayload(c, payload);
+    } catch (e) {
+        console.warn(e);
+    }
+    if (!boundAddress) {
+        return c.text(msgs.InvalidAddressCredentialMsg, 401)
+    }
+    try {
         const reqJson = await c.req.json();
-        await sendMail(c, address as string, reqJson);
+        await sendMail(c, boundAddress.address, reqJson);
         return c.json({ status: "ok" })
     } catch (e) {
         console.error("Failed to send mail", e);
