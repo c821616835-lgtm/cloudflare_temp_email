@@ -140,6 +140,16 @@ database_id = "xxx"
 # # 10 requests per minute
 # simple = { limit = 10, period = 60 }
 
+# durable object for RATE_LIMIT_API_DAILY_REQUESTS (per-IP daily cap),
+# required when RATE_LIMIT_API_DAILY_REQUESTS is set
+# [[durable_objects.bindings]]
+# name = "DAILY_CAP"
+# class_name = "DailyCap"
+#
+# [[migrations]]
+# tag = "v1"
+# new_sqlite_classes = [ "DailyCap" ]
+
 # binding another worker service (parse the code or link), e.g. auth-inbox
 # [[services]]
 # binding = "AUTH_INBOX"

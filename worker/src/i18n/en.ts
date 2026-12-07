@@ -8,6 +8,7 @@ const messages: LocaleMessages = {
     NeedAdminPasswordMsg: "You need to provide the admin password to access this page",
 
     KVNotAvailableMsg: "KV is not available, please contact the administrator",
+    DailyCapNotAvailableMsg: "Daily request limit is configured but the DAILY_CAP durable object is not available, please contact the administrator",
     DBNotAvailableMsg: "DB is not available, please contact the administrator",
     JWTSecretNotSetMsg: "JWT_SECRET is not set, please contact the administrator",
     WebhookNotEnabledMsg: "Webhook is not enabled, please contact the administrator",

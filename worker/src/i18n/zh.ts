@@ -8,6 +8,7 @@ const messages: LocaleMessages = {
     NeedAdminPasswordMsg: "您需要提供管理员密码才能访问此页面",
 
     KVNotAvailableMsg: "KV 不可用, 请联系管理员",
+    DailyCapNotAvailableMsg: "已配置每日请求限制, 但 DAILY_CAP Durable Object 不可用, 请联系管理员",
     DBNotAvailableMsg: "DB 不可用, 请联系管理员",
     JWTSecretNotSetMsg: "JWT_SECRET 未设置, 请联系管理员",
     WebhookNotEnabledMsg: "Webhook 未启用, 请联系管理员",

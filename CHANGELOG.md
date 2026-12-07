@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |Admin| `RATE_LIMIT_API_DAILY_REQUESTS` 改为使用 Durable Object 原子计数, 修复并发请求可绕过每日限制的问题, 配置该项时需要在 `wrangler.toml` 中添加 `DAILY_CAP` Durable Object 绑定 (参考 `wrangler.toml.template`), 未绑定时相关接口会返回错误
 
 ## v1.0.6
 

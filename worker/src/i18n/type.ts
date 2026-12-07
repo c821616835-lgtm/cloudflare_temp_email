@@ -6,6 +6,7 @@ export type LocaleMessages = {
     NeedAdminPasswordMsg: string
 
     KVNotAvailableMsg: string
+    DailyCapNotAvailableMsg: string
     DBNotAvailableMsg: string
     JWTSecretNotSetMsg: string
     WebhookNotEnabledMsg: string

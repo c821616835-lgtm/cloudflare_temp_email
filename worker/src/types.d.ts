@@ -9,6 +9,7 @@ type Bindings = {
     DB: D1Database
     KV: KVNamespace
     RATE_LIMITER: any
+    DAILY_CAP: DurableObjectNamespace | undefined
     SEND_MAIL: any
     ASSETS: Fetcher
 
