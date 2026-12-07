@@ -311,6 +311,41 @@ const batchDeleteAddressWithData = async (
 }
 
 
+// Address ids are AUTOINCREMENT and never reused, so matching both id and name
+// rejects tokens for deleted, transferred or re-created addresses.
+export const getAddressByTokenPayload = async (
+    c: Context<HonoCustomType>,
+    payload: unknown
+): Promise<JwtPayload | null> => {
+    const { address, address_id } = (payload || {}) as Record<string, unknown>;
+    if (typeof address !== "string" || !address) {
+        return null;
+    }
+    if (typeof address_id !== "number" && typeof address_id !== "string") {
+        return null;
+    }
+    if (!address_id) {
+        return null;
+    }
+    const row = await c.env.DB.prepare(
+        `SELECT id, name FROM address WHERE id = ? AND name = ?`
+    ).bind(address_id, address).first<{ id: number, name: string }>();
+    if (!row) {
+        return null;
+    }
+    return { address: row.name, address_id: row.id };
+}
+
+export const clearAddressPushTargets = async (
+    c: Context<HonoCustomType>,
+    address: string
+): Promise<void> => {
+    await unbindTelegramByAddress(c, address);
+    if (c.env.KV) {
+        await c.env.KV.delete(`${CONSTANTS.WEBHOOK_KV_USER_SETTINGS_KEY}:${address}`);
+    }
+}
+
 export const deleteAddressWithData = async (
     c: Context<HonoCustomType>,
     address: string | undefined | null,
@@ -319,6 +354,14 @@ export const deleteAddressWithData = async (
     if (!getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL)) {
         throw new Error("Delete email is disabled")
     }
+    return await removeAddressWithData(c, address, address_id);
+}
+
+export const removeAddressWithData = async (
+    c: Context<HonoCustomType>,
+    address: string | undefined | null,
+    address_id: number | string | undefined | null
+): Promise<boolean> => {
     if (!address && !address_id) {
         throw new Error("Address or address_id required")
     }
@@ -336,8 +379,7 @@ export const deleteAddressWithData = async (
     if (!address || !address_id) {
         throw new Error("Can't find address");
     }
-    // unbind telegram
-    await unbindTelegramByAddress(c, address);
+    await clearAddressPushTargets(c, address);
     // delete address and related data
     const { success: mailSuccess } = await c.env.DB.prepare(
         `DELETE FROM raw_mails WHERE address = ? `

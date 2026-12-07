@@ -3,7 +3,7 @@ import { Context } from 'hono';
 import { CONSTANTS } from '../constants';
 import { getJsonSetting, saveSetting, checkUserPassword, getDomains, getUserRoles } from '../utils';
 import { UserSettings, GeoData, UserInfo, RoleAddressConfig } from "../models";
-import { handleListQuery } from '../common'
+import { handleListQuery, removeAddressWithData } from '../common'
 import UserBindAddressModule from '../user_api/bind_address';
 import i18n from '../i18n';
 
@@ -92,6 +92,18 @@ export default {
         const { user_id } = c.req.param();
         const msgs = i18n.getMessagesbyContext(c);
         if (!user_id) return c.text(msgs.UserNotFoundMsg, 400);
+        const { results: boundAddresses } = await c.env.DB.prepare(
+            `SELECT a.id AS id, a.name AS name FROM address a`
+            + ` JOIN users_address ua ON ua.address_id = a.id`
+            + ` WHERE ua.user_id = ?`
+        ).bind(user_id).all<{ id: number, name: string }>();
+        try {
+            for (const { id, name } of boundAddresses || []) {
+                await removeAddressWithData(c, name, id);
+            }
+        } catch (e) {
+            return c.text(`Failed to delete user addresses: ${(e as Error).message}`, 500)
+        }
         const { success } = await c.env.DB.prepare(
             `DELETE FROM users WHERE id = ?`
         ).bind(user_id).run();
