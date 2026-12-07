@@ -16,6 +16,7 @@ export const CONSTANTS = {
     EMAIL_RULE_SETTINGS_KEY: 'email_rule_settings',
     ROLE_ADDRESS_CONFIG_KEY: 'role_address_config',
     IP_BLACKLIST_SETTINGS_KEY: 'ip_blacklist_settings',
+    USER_CREDENTIAL_NONCE_KEY_PREFIX: 'user_credential_nonce:',
 
     // KV
     TG_KV_PREFIX: "temp-mail-telegram",

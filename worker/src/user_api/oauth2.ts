@@ -1,10 +1,10 @@
 import { Context } from 'hono';
-import { Jwt } from 'hono/utils/jwt'
 
 import i18n from '../i18n';
 import { getJsonSetting, getStringValue, getUserRoles } from '../utils';
 import { UserOauth2Settings } from '../models';
 import { CONSTANTS } from '../constants';
+import { getUserCredentialByEmail, signUserToken } from './user_credential';
 
 
 export default {
@@ -104,12 +104,11 @@ export default {
         if (!success) {
             return c.text(msgs.FailedToRegisterMsg, 500)
         }
-        const { id: user_id } = await c.env.DB.prepare(
-            `SELECT id FROM users where user_email = ?`
-        ).bind(email).first() || {};
-        if (!user_id) {
+        const credential = await getUserCredentialByEmail(c, email);
+        if (!credential) {
             return c.text(msgs.UserNotFoundMsg, 400)
         }
+        const user_id = credential.user_id;
         // process user roles
         const defaultRole = getStringValue(c.env.USER_DEFAULT_ROLE);
         if (defaultRole) {
@@ -127,14 +126,7 @@ export default {
                 return c.text(msgs.FailedUpdateUserDefaultRoleMsg, 500);
             }
         }
-        // create jwt
-        const jwt = await Jwt.sign({
-            user_email: email,
-            user_id: user_id,
-            // 90 days expire in seconds
-            exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
-            iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        const jwt = await signUserToken(c, credential);
         return c.json({
             jwt: jwt
         })

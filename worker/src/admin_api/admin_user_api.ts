@@ -5,6 +5,7 @@ import { getJsonSetting, saveSetting, checkUserPassword, getDomains, getUserRole
 import { UserSettings, GeoData, UserInfo, RoleAddressConfig } from "../models";
 import { handleListQuery } from '../common'
 import UserBindAddressModule from '../user_api/bind_address';
+import { revokeUserTokens } from '../user_api/user_credential';
 import i18n from '../i18n';
 
 export default {
@@ -101,6 +102,8 @@ export default {
         if (!success || !addressSuccess) {
             return c.text("Failed to delete user", 500)
         }
+        // users.id can be reused, so keep a fresh nonce for the next row with this id
+        await revokeUserTokens(c, user_id);
         return c.json({ success: true })
     },
     resetPassword: async (c: Context<HonoCustomType>) => {
@@ -110,6 +113,7 @@ export default {
         if (!user_id) return c.text(msgs.UserNotFoundMsg, 400);
         try {
             checkUserPassword(password);
+            await revokeUserTokens(c, user_id);
             const { success } = await c.env.DB.prepare(
                 `UPDATE users SET password = ? WHERE id = ?`
             ).bind(password, user_id).run();

@@ -99,6 +99,7 @@ type JwtPayload = {
 type UserPayload = {
     user_email: string
     user_id: number
+    user_credential: string
     exp: number
     iat: number
 }

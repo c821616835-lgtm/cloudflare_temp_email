@@ -1,11 +1,11 @@
 import { Context } from 'hono';
-import { Jwt } from 'hono/utils/jwt'
 
 import i18n from '../i18n';
 import { checkCfTurnstile, getJsonSetting, checkUserPassword, getUserRoles, getStringValue } from "../utils"
 import { CONSTANTS } from "../constants";
 import { GeoData, UserInfo, UserSettings } from "../models";
 import { sendMail } from "../mails_api/send_mail_api";
+import { getUserCredentialByEmail, revokeUserTokens, signUserToken } from "./user_credential";
 
 export default {
     verifyCode: async (c: Context<HonoCustomType>) => {
@@ -117,6 +117,12 @@ export default {
             return c.json({ success: true })
         }
         // if enable mail verify, on conflict update
+        const existing_user_id = await c.env.DB.prepare(
+            `SELECT id FROM users where user_email = ?`
+        ).bind(email).first<number | undefined | null>("id");
+        if (existing_user_id) {
+            await revokeUserTokens(c, existing_user_id);
+        }
         const { success } = await c.env.DB.prepare(
             `INSERT INTO users (user_email, password, user_info)`
             + ` VALUES (?, ?, ?)`
@@ -157,24 +163,15 @@ export default {
         const lang = c.get("lang") || c.env.DEFAULT_LANG;
         const msgs = i18n.getMessages(lang);
         if (!email || !password) return c.text(msgs.InvalidEmailOrPasswordMsg, 400);
-        const { id: user_id, password: dbPassword } = await c.env.DB.prepare(
-            `SELECT id, password FROM users where user_email = ?`
-        ).bind(email).first() || {};
-        if (!dbPassword) {
+        const credential = await getUserCredentialByEmail(c, email);
+        if (!credential?.password) {
             return c.text(msgs.UserNotFoundMsg, 400)
         }
         // TODO: need check password use random salt
-        if (dbPassword != password) {
+        if (credential.password != password) {
             return c.text(msgs.InvalidEmailOrPasswordMsg, 400)
         }
-        // create jwt
-        const jwt = await Jwt.sign({
-            user_email: email,
-            user_id: user_id,
-            // 90 days expire in seconds
-            exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
-            iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        const jwt = await signUserToken(c, credential);
         return c.json({
             jwt: jwt
         })

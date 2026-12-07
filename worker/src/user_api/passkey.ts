@@ -10,6 +10,7 @@ import {
 import { Passkey } from '../models';
 import { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/types';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
+import { getUserCredentialById, signUserToken } from './user_credential';
 
 export default {
     getPassKeys: async (c: Context<HonoCustomType>) => {
@@ -182,20 +183,11 @@ export default {
         ).bind(passkey_id).run();
 
         // return jwt
-        const { user_email } = await c.env.DB.prepare(
-            `SELECT user_email FROM users WHERE id = ?`
-        ).bind(user_id).first<{ user_email: string }>() || {};
-        if (!user_email) {
+        const userCredential = user_id ? await getUserCredentialById(c, user_id) : null;
+        if (!userCredential) {
             return c.text("User not found", 404);
         }
-        // create jwt
-        const jwt = await Jwt.sign({
-            user_email: user_email,
-            user_id: user_id,
-            // 90 days expire in seconds
-            exp: Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60,
-            iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        const jwt = await signUserToken(c, userCredential);
         return c.json({
             jwt: jwt
         })

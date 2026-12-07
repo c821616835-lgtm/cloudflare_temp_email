@@ -6,6 +6,7 @@
 - feat: |Admin| 新增 IP 黑名单功能，用于限制访问频率较高的 API
 - feat: |Admin| 新增 `RATE_LIMIT_API_DAILY_REQUESTS` 配置，用于限制每日 API 请求次数
 - fix: |Admin| IP 黑名单检查增加错误处理，提高系统稳定性
+- fix: |用户| 修改密码(验证码重新注册、管理员重置密码)或删除用户后，之前签发的用户 Token 和 Access Token 立即失效; 升级后已登录用户需要重新登录一次
 
 ## v1.0.6
 

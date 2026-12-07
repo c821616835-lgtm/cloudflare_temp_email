@@ -15,6 +15,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { isUserCredentialValid } from './user_api/user_credential';
 
 const API_PATHS = [
 	"/api/",
@@ -120,6 +121,7 @@ const checkUserPayload = async (
 		if (payload.exp < Math.floor(Date.now() / 1000)) {
 			return;
 		}
+		if (!await isUserCredentialValid(c, payload)) return;
 		c.set("userPayload", payload as UserPayload);
 	} catch (e) {
 		console.error(e);
@@ -140,6 +142,7 @@ const checkoutUserRolePayload = async (
 			return;
 		}
 		if (typeof payload?.user_role !== "string") return;
+		if (!await isUserCredentialValid(c, payload)) return;
 		c.set("userRolePayload", payload.user_role);
 	} catch (e) {
 		console.error(e);
@@ -209,6 +212,9 @@ app.use('/user_api/*', async (c, next) => {
 		if (payload.exp < Math.floor(Date.now() / 1000)) {
 			return c.text(msgs.UserTokenExpiredMsg, 401)
 		}
+		if (!await isUserCredentialValid(c, payload)) {
+			return c.text(msgs.UserTokenExpiredMsg, 401)
+		}
 		c.set("userPayload", payload as UserPayload);
 	} catch (e) {
 		console.error(e);
@@ -251,6 +257,9 @@ app.use('/admin/*', async (c, next) => {
 			}
 			if (payload.user_role !== c.env.ADMIN_USER_ROLE) {
 				return c.text(msgs.UserRoleIsNotAdminMsg, 401)
+			}
+			if (!await isUserCredentialValid(c, payload)) {
+				return c.text(msgs.UserAcceesTokenExpiredMsg, 401)
 			}
 			await next();
 			return;
