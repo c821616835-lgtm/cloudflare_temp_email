@@ -6,7 +6,7 @@ import { getJsonSetting } from "../utils"
 import { CONSTANTS } from "../constants";
 import { unbindTelegramByAddress } from '../telegram_api/common';
 import i18n from '../i18n';
-import { updateAddressUpdatedAt, commonGetUserRole } from '../common';
+import { commonGetUserRole } from '../common';
 
 const getMaxAddressCount = async (
     c: Context<HonoCustomType>,
@@ -238,50 +238,33 @@ const UserBindAddressModule = {
         if (!db_user_address_id) return c.text("Address not binded", 400)
         // unbind telegram address
         await unbindTelegramByAddress(c, address);
-        // unbind user address
+        // The swap must be a single batch so the name is never free between
+        // the delete and the re-insert. The address delete only matches the
+        // row that was authorized above; if it no longer exists, the re-insert
+        // hits the UNIQUE constraint and the whole batch rolls back.
         try {
-            const { success } = await c.env.DB.prepare(
-                `DELETE FROM users_address where user_id = ? and address_id = ?`
-            ).bind(user_id, address_id).run();
-            if (!success) {
-                return c.text("Failed to unbind", 500)
-            }
-        } catch (e) {
-            return c.text("Failed to unbind user", 500)
-        }
-        // delete address
-        await c.env.DB.prepare(
-            `DELETE FROM address WHERE id = ? `
-        ).bind(address_id).run();
-        // new address
-        const { success: newAddressSuccess } = await c.env.DB.prepare(
-            `INSERT INTO address(name) VALUES(?)`
-        ).bind(address).run();
-        if (!newAddressSuccess) {
-            throw new Error("Failed to create address")
-        }
-        await updateAddressUpdatedAt(c, address);
-        // find new address id
-        const new_address_id = await c.env.DB.prepare(
-            `SELECT id FROM address WHERE name = ?`
-        ).bind(address).first<number | null | undefined>("id");
-        if (!new_address_id) {
-            throw new Error("Failed to find new address id")
-        }
-        // bind
-        try {
-            const { success } = await c.env.DB.prepare(
-                `INSERT INTO users_address (user_id, address_id) VALUES (?, ?)`
-            ).bind(target_user_id, new_address_id).run();
-            if (!success) {
-                return c.text("Failed to bind", 500)
-            }
+            await c.env.DB.batch([
+                c.env.DB.prepare(
+                    `DELETE FROM address WHERE id = ? AND name = ?`
+                    + ` AND EXISTS (SELECT 1 FROM users_address WHERE user_id = ? AND address_id = ?)`
+                ).bind(address_id, address, user_id, address_id),
+                c.env.DB.prepare(
+                    `DELETE FROM users_address WHERE user_id = ? AND address_id = ?`
+                ).bind(user_id, address_id),
+                c.env.DB.prepare(
+                    `INSERT INTO address(name) VALUES(?)`
+                ).bind(address),
+                c.env.DB.prepare(
+                    `INSERT INTO users_address (user_id, address_id)`
+                    + ` SELECT ?, id FROM address WHERE name = ?`
+                ).bind(target_user_id, address),
+            ]);
         } catch (e) {
             const error = e as Error;
             if (error.message && error.message.includes("UNIQUE")) {
-                return c.text("Address already binded, please unbind first", 400)
+                return c.text("Address changed during transfer, please retry", 409)
             }
-            return c.text("Failed to bind", 500)
+            return c.text("Failed to transfer address", 500)
         }
         return c.json({ success: true })
     }
