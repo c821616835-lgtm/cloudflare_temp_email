@@ -2,11 +2,12 @@
 import '@wangeditor/editor/dist/css/style.css'
 import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
 import { useI18n } from 'vue-i18n'
-import { onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import AdminContact from '../common/AdminContact.vue'
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api'
+import { sanitizeHtml } from '../../utils'
 
 const message = useMessage()
 const isPreview = ref(false)
@@ -131,6 +132,14 @@ onBeforeUnmount(() => {
     editor.destroy()
 })
 
+// The rich-text editor parses its input into live DOM, so markup must be
+// sanitized before it is handed over.
+watch(() => sendMailModel.value.contentType, (contentType) => {
+    if (contentType === 'rich' && sendMailModel.value.content) {
+        sendMailModel.value.content = sanitizeHtml(sendMailModel.value.content)
+    }
+}, { immediate: true })
+
 const handleCreated = (editor) => {
     editorRef.value = editor;
 }
@@ -189,7 +198,7 @@ onMounted(async () => {
                         </n-form-item>
                         <n-form-item :label="t('content')" label-placement="top">
                             <n-card :bordered="false" embedded v-if="isPreview">
-                                <div v-html="sendMailModel.content" />
+                                <div v-html="sanitizeHtml(sendMailModel.content)" />
                             </n-card>
                             <div v-else-if="sendMailModel.contentType == 'rich'" style="border: 1px solid #ccc">
                                 <Toolbar style="border-bottom: 1px solid #ccc" :defaultConfig="toolbarConfig"

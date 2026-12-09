@@ -1,3 +1,18 @@
+import DOMPurify from 'dompurify';
+
+export const escapeHtml = (text: string) => {
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+export const sanitizeHtml = (html: string) => {
+    return DOMPurify.sanitize(html || '', { FORCE_BODY: true });
+}
+
 export const hashPassword = async (password: string) => {
     // user crypto to hash password
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));

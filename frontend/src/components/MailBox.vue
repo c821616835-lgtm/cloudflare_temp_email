@@ -6,7 +6,7 @@ import { useGlobalState } from '../store'
 import { CloudDownloadRound, ArrowBackIosNewFilled, ArrowForwardIosFilled } from '@vicons/material'
 import { useIsMobile } from '../utils/composables'
 import { processItem } from '../utils/email-parser'
-import { utcToLocalDate } from '../utils';
+import { utcToLocalDate, escapeHtml } from '../utils';
 import MailContentRenderer from "./MailContentRenderer.vue";
 
 const message = useMessage()
@@ -258,7 +258,7 @@ const replyMail = async () => {
     toMail: toMail,
     subject: `${t('reply')}: ${curMail.value.subject}`,
     contentType: 'rich',
-    content: curMail.value.text ? `<p><br></p><blockquote>${curMail.value.text}</blockquote><p><br></p>` : '',
+    content: curMail.value.text ? `<p><br></p><blockquote>${escapeHtml(curMail.value.text)}</blockquote><p><br></p>` : '',
   });
   indexTab.value = 'sendmail';
 };
