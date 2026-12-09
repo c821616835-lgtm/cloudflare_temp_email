@@ -95,7 +95,7 @@ ENABLE_AUTO_REPLY = false
 #     {"domains":["subdomain-1.domain.com","subdomain-2.domain.com"],"forward":"xxx2@xxx.com"}
 # ]
 # """
-# Frontend URL
+# Frontend URL, required for user passkeys (its origin and hostname are the only accepted WebAuthn origin and RP ID)
 # FRONTEND_URL = "https://xxxx.xxx"
 # Enable check junk mail
 # ENABLE_CHECK_JUNK_MAIL = false

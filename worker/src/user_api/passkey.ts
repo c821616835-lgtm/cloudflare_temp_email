@@ -10,6 +10,62 @@ import {
 import { Passkey } from '../models';
 import { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/types';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
+import { getStringValue } from '../utils';
+
+const CHALLENGE_KEY_PREFIX = "passkey_challenge:";
+const CHALLENGE_TTL_SECONDS = 300;
+
+type ChallengeRecord = {
+    type: "register" | "authenticate";
+    user_id?: number;
+};
+
+const getRelyingParty = (c: Context<HonoCustomType>): { rpID: string, origin: string } | null => {
+    const frontendUrl = getStringValue(c.env.FRONTEND_URL);
+    if (!frontendUrl) return null;
+    try {
+        const url = new URL(frontendUrl);
+        return { rpID: url.hostname, origin: url.origin };
+    } catch {
+        return null;
+    }
+}
+
+const createChallenge = async (
+    c: Context<HonoCustomType>, record: ChallengeRecord
+): Promise<Uint8Array> => {
+    await c.env.DB.prepare(
+        `DELETE FROM settings WHERE key LIKE ? AND created_at < datetime('now', ?)`
+    ).bind(`${CHALLENGE_KEY_PREFIX}%`, `-${CHALLENGE_TTL_SECONDS} seconds`).run();
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    await c.env.DB.prepare(
+        `INSERT INTO settings (key, value) VALUES (?, ?)`
+    ).bind(
+        `${CHALLENGE_KEY_PREFIX}${isoBase64URL.fromBuffer(challenge)}`,
+        JSON.stringify(record)
+    ).run();
+    return challenge;
+}
+
+// Deletes the challenge in the same statement that reads it, so each challenge
+// can be used by at most one ceremony.
+const consumeChallenge = async (
+    c: Context<HonoCustomType>, challenge: string
+): Promise<ChallengeRecord | null> => {
+    if (!challenge) return null;
+    const row = await c.env.DB.prepare(
+        `DELETE FROM settings WHERE key = ?`
+        + ` RETURNING value, created_at >= datetime('now', ?) AS fresh`
+    ).bind(
+        `${CHALLENGE_KEY_PREFIX}${challenge}`, `-${CHALLENGE_TTL_SECONDS} seconds`
+    ).first<{ value: string, fresh: number }>();
+    if (!row || !row.fresh) return null;
+    try {
+        return JSON.parse(row.value) as ChallengeRecord;
+    } catch {
+        return null;
+    }
+}
 
 export default {
     getPassKeys: async (c: Context<HonoCustomType>) => {
@@ -40,7 +96,10 @@ export default {
     },
     registerRequest: async (c: Context<HonoCustomType>) => {
         const user = c.get("userPayload");
-        const { domain } = await c.req.json();
+        const rp = getRelyingParty(c);
+        if (!rp) {
+            return c.text("Passkey requires FRONTEND_URL to be configured", 400);
+        }
         const { results } = await c.env.DB.prepare(
             `SELECT passkey FROM user_passkeys WHERE user_id = ?`
         ).bind(user.user_id).all<Record<string, string>>();
@@ -50,16 +109,14 @@ export default {
                 id: passkey.id,
                 transports: passkey.transports,
             }));
-        // create challenge with 1 hour expiration
-        const challenge = await Jwt.sign({
-            user_email: user.user_email,
+        const challenge = await createChallenge(c, {
+            type: "register",
             user_id: user.user_id,
-            iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        });
         // Use SimpleWebAuthn's handy function to create registration options.
         const options = await generateRegistrationOptions({
             rpName: c.env.TITLE || "Temp Mail",
-            rpID: domain,
+            rpID: rp.rpID,
             userID: new TextEncoder().encode(user.user_id.toString()),
             userName: user.user_email,
             userDisplayName: user.user_email,
@@ -72,21 +129,31 @@ export default {
     },
     registerResponse: async (c: Context<HonoCustomType>) => {
         const user = c.get("userPayload");
-        const { credential, origin, passkey_name } = await c.req.json();
+        const { credential, passkey_name } = await c.req.json();
+        const rp = getRelyingParty(c);
+        if (!rp) {
+            return c.text("Passkey requires FRONTEND_URL to be configured", 400);
+        }
+        if (!user.iat) {
+            return c.text("Registration failed", 400);
+        }
         // Verify the registration response
-        const verification = await verifyRegistrationResponse({
-            response: credential,
-            expectedChallenge: async (challenge: string) => {
-                const payload = await Jwt.verify(atob(challenge), c.env.JWT_SECRET, "HS256");
-                if (!payload || !payload.iat) return false;
-                // check iad is not older than 5 minutes
-                if (Math.floor(Date.now() / 1000) - payload.iat > 300) return false;
-                if (payload.user_id !== user.user_id) return false;
-                return true;
-            },
-            expectedOrigin: origin,
-            requireUserVerification: true,
-        });
+        let verification;
+        try {
+            verification = await verifyRegistrationResponse({
+                response: credential,
+                expectedChallenge: async (challenge: string) => {
+                    const record = await consumeChallenge(c, challenge);
+                    return record?.type === "register" && record.user_id === user.user_id;
+                },
+                expectedOrigin: rp.origin,
+                expectedRPID: rp.rpID,
+                requireUserVerification: true,
+            });
+        } catch (e) {
+            console.warn("Passkey registration failed", e);
+            return c.text("Registration failed", 400);
+        }
         const { verified, registrationInfo } = verification;
 
         if (!verified || !registrationInfo) {
@@ -110,83 +177,104 @@ export default {
             transports: credential?.response?.transports,
         };
 
-        // Store the credential ID in the database
-        const { success } = await c.env.DB.prepare(
-            `INSERT INTO user_passkeys (user_id, passkey_name, passkey_id, passkey, counter) VALUES (?, ?, ?, ?, ?)`
-        ).bind(user.user_id, passkey_name, credentialID, JSON.stringify(newPasskey), counter).run();
+        // Only store the passkey if the user still exists and the token was issued
+        // after the last password change, so a token from before a password reset
+        // (or for a deleted user whose id was reused) cannot plant a new passkey.
+        // The check is part of the insert so it cannot race a reset or deletion.
+        const inserted = await c.env.DB.prepare(
+            `INSERT INTO user_passkeys (user_id, passkey_name, passkey_id, passkey, counter)`
+            + ` SELECT id, ?, ?, ?, ? FROM users`
+            + ` WHERE id = ? AND CAST(strftime('%s', updated_at) AS INTEGER) <= ?`
+            + ` RETURNING id`
+        ).bind(
+            passkey_name, credentialID, JSON.stringify(newPasskey), counter,
+            user.user_id, user.iat
+        ).first<{ id: number }>();
+        if (!inserted) {
+            return c.text("Registration failed, please login again", 401);
+        }
 
-        return c.json({ success });
+        return c.json({ success: true });
     },
     authenticateRequest: async (c: Context<HonoCustomType>) => {
-        const { domain } = await c.req.json();
-        const challenge = await Jwt.sign({
-            domain,
-            iat: Math.floor(Date.now() / 1000),
-        }, c.env.JWT_SECRET, "HS256")
+        const rp = getRelyingParty(c);
+        if (!rp) {
+            return c.text("Passkey requires FRONTEND_URL to be configured", 400);
+        }
+        const challenge = await createChallenge(c, { type: "authenticate" });
         const options: PublicKeyCredentialRequestOptionsJSON = await generateAuthenticationOptions({
-            rpID: domain,
+            rpID: rp.rpID,
             challenge: challenge,
             allowCredentials: [],
         });
         return c.json(options);
     },
     authenticateResponse: async (c: Context<HonoCustomType>) => {
-        const { domain, credential, origin } = await c.req.json();
+        const { credential } = await c.req.json();
+        const rp = getRelyingParty(c);
+        if (!rp) {
+            return c.json("Passkey requires FRONTEND_URL to be configured", 400);
+        }
         const passkey_id = credential?.id;
         if (!passkey_id) {
-            return c.text("Invalid request", 400);
+            return c.json("Invalid request", 400);
         }
-        const { user_id, counter, passkey } = await c.env.DB.prepare(
-            `SELECT user_id, counter, passkey FROM user_passkeys WHERE passkey_id = ?`
+        const { id: row_id, user_id, counter, passkey } = await c.env.DB.prepare(
+            `SELECT id, user_id, counter, passkey FROM user_passkeys WHERE passkey_id = ?`
         ).bind(passkey_id).first<{
-            counter: number; passkey: string; user_id: number;
+            id: number; counter: number; passkey: string; user_id: number;
         }>() || {};
-        if (!passkey) {
-            return c.text("Passkey not found", 404);
+        if (!passkey || !row_id) {
+            return c.json("Passkey not found", 404);
         }
         const passkeyData = JSON.parse(passkey) as Passkey;
-        // Verify the registration response
-        const verification = await verifyAuthenticationResponse({
-            response: credential,
-            expectedChallenge: async (challenge: string) => {
-                const payload = await Jwt.verify(atob(challenge), c.env.JWT_SECRET, "HS256");
-                if (!payload || !payload.iat) return false;
-                // check iad is not older than 5 minutes
-                if (Math.floor(Date.now() / 1000) - payload.iat > 300) return false;
-                return true;
-            },
-            expectedOrigin: origin,
-            expectedRPID: domain,
-            authenticator: {
-                credentialID: passkeyData.id,
-                credentialPublicKey: isoBase64URL.toBuffer(passkeyData.publicKey),
-                counter: counter || passkeyData.counter,
-                transports: passkeyData.transports,
-            },
-        });
+        // Verify the authentication response
+        let verification;
+        try {
+            verification = await verifyAuthenticationResponse({
+                response: credential,
+                expectedChallenge: async (challenge: string) => {
+                    const record = await consumeChallenge(c, challenge);
+                    return record?.type === "authenticate";
+                },
+                expectedOrigin: rp.origin,
+                expectedRPID: rp.rpID,
+                authenticator: {
+                    credentialID: passkeyData.id,
+                    credentialPublicKey: isoBase64URL.toBuffer(passkeyData.publicKey),
+                    counter: counter || passkeyData.counter,
+                    transports: passkeyData.transports,
+                },
+                requireUserVerification: true,
+            });
+        } catch (e) {
+            console.warn("Passkey authentication failed", e);
+            return c.json("Authentication failed", 400);
+        }
         const { verified, authenticationInfo } = verification;
         if (!verified) {
-            return c.text("Authentication failed", 400);
+            return c.json("Authentication failed", 400);
         }
 
-        if (authenticationInfo) {
-            const { newCounter } = authenticationInfo;
-            // Update the counter in the database
-            await c.env.DB.prepare(
-                `UPDATE user_passkeys SET counter = ? WHERE passkey_id = ?`
-            ).bind(newCounter, passkey_id).run();
+        // Update the counter and last-used time of the verified passkey; this
+        // fails if the passkey was removed (password reset, user deletion)
+        // while the ceremony was in flight.
+        const updated = await c.env.DB.prepare(
+            `UPDATE user_passkeys SET counter = ?, updated_at = datetime('now')`
+            + ` WHERE id = ? AND user_id = ? RETURNING id`
+        ).bind(
+            authenticationInfo?.newCounter ?? counter ?? 0, row_id, user_id
+        ).first<{ id: number }>();
+        if (!updated) {
+            return c.json("Passkey not found", 404);
         }
-        // update passkey updated_at
-        await c.env.DB.prepare(
-            `UPDATE user_passkeys SET updated_at = datetime('now') WHERE passkey_id = ?`
-        ).bind(passkey_id).run();
 
         // return jwt
         const { user_email } = await c.env.DB.prepare(
             `SELECT user_email FROM users WHERE id = ?`
         ).bind(user_id).first<{ user_email: string }>() || {};
         if (!user_email) {
-            return c.text("User not found", 404);
+            return c.json("User not found", 404);
         }
         // create jwt
         const jwt = await Jwt.sign({
