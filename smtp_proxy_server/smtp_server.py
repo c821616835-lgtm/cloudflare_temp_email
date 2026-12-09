@@ -102,12 +102,13 @@ class CustomSMTPHandler:
         }
         _logger.info(f"Send mail {dict(send_body, token='***')}")
         try:
-            res = httpx.post(
-                f"{settings.proxy_url}/external/api/send_mail",
-                json=send_body, headers={
-                    "Content-Type": "application/json"
-                }
-            )
+            async with httpx.AsyncClient(timeout=settings.api_timeout) as client:
+                res = await client.post(
+                    f"{settings.proxy_url}/external/api/send_mail",
+                    json=send_body, headers={
+                        "Content-Type": "application/json"
+                    }
+                )
             if res.status_code != 200:
                 _logger.error(
                     "Failed to send mail "

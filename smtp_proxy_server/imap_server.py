@@ -6,8 +6,11 @@ from io import BytesIO
 from twisted.mail import imap4
 from zope.interface import implementer
 from twisted.cred.portal import Portal, IRealm
-from twisted.internet import protocol, reactor, defer
+from twisted.internet import protocol, reactor, defer, threads
 from twisted.cred.checkers import ICredentialsChecker, IUsernamePassword
+from twisted.cred.credentials import UsernamePassword
+from twisted.cred.error import UnauthorizedLogin
+from twisted.python.threadpool import ThreadPool
 
 from config import settings
 from parse_email import generate_email_model, parse_email
@@ -15,6 +18,40 @@ from models import EmailModel
 
 _logger = logging.getLogger(__name__)
 _logger.setLevel(logging.INFO)
+
+MAILBOX_ENDPOINTS = {
+    "INBOX": "/api/mails",
+    "SENT": "/api/sendbox",
+}
+
+_api_pool = None
+
+
+def _api_get(endpoint, password, limit, offset):
+    """Blocking mail API request. Must only run in the API thread pool."""
+    return httpx.get(
+        f"{settings.proxy_url}{endpoint}?limit={limit}&offset={offset}",
+        headers={
+            "Authorization": f"Bearer {password}",
+            "x-custom-auth": f"{settings.basic_password}",
+            "Content-Type": "application/json"
+        },
+        timeout=settings.api_timeout,
+    )
+
+
+def run_blocking_api(func, *args):
+    """Run a blocking mail API call off the reactor thread."""
+    global _api_pool
+    if _api_pool is None:
+        _api_pool = ThreadPool(
+            minthreads=0,
+            maxthreads=max(1, settings.imap_api_threads),
+            name="imap-api",
+        )
+        _api_pool.start()
+        reactor.addSystemEventTrigger("during", "shutdown", _api_pool.stop)
+    return threads.deferToThreadPool(reactor, _api_pool, func, *args)
 
 
 @implementer(imap4.IMessage)
@@ -58,38 +95,39 @@ class SimpleMessage:
 @implementer(imap4.IMailboxInfo, imap4.IMailbox)
 class SimpleMailbox:
 
-    def __init__(self, name, password):
+    def __init__(self, name, password, api_lock=None):
         self.name = name
         self.password = password
+        # Serializes this session's API calls so one connection cannot
+        # occupy more than one worker thread.
+        self.api_lock = api_lock or defer.DeferredSemaphore(1)
         self.listeners = []
         self.addListener = self.listeners.append
         self.removeListener = self.listeners.remove
         self.message_count = 0
-        self._update_message_count()
 
-    def _update_message_count(self):
-        """主动获取邮件总数"""
+    def _fetch_message_count(self):
+        """主动获取邮件总数 (runs in the API thread pool)"""
+        endpoint = MAILBOX_ENDPOINTS.get(self.name)
+        if endpoint is None:
+            return None
         try:
-            if self.name == "INBOX":
-                endpoint = "/api/mails"
-            elif self.name == "SENT":
-                endpoint = "/api/sendbox"
-            else:
-                return
-
-            res = httpx.get(
-                f"{settings.proxy_url}{endpoint}?limit=1&offset=0",
-                headers={
-                    "Authorization": f"Bearer {self.password}",
-                    "x-custom-auth": f"{settings.basic_password}",
-                    "Content-Type": "application/json"
-                }
-            )
+            res = _api_get(endpoint, self.password, 1, 0)
             if res.status_code == 200:
-                self.message_count = res.json()["count"]
-                # _logger.info(f"Updated {self.name} message count: {self.message_count}")
+                return res.json()["count"]
         except Exception as e:
             _logger.error(f"Failed to update message count for {self.name}: {e}")
+        return None
+
+    def _set_message_count(self, count):
+        if count is not None:
+            self.message_count = count
+        return self.message_count
+
+    def refreshMessageCount(self):
+        d = self.api_lock.run(run_blocking_api, self._fetch_message_count)
+        d.addCallback(self._set_message_count)
+        return d
 
     def getFlags(self):
         return ["\\Seen"]
@@ -98,8 +136,8 @@ class SimpleMailbox:
         return 0
 
     def getMessageCount(self):
-        # 每次请求时更新邮件总数
-        self._update_message_count()
+        # Called synchronously on the reactor thread; the count is refreshed
+        # asynchronously on SELECT/EXAMINE, STATUS and FETCH.
         return self.message_count
 
     def getRecentCount(self):
@@ -119,54 +157,45 @@ class SimpleMailbox:
 
     def requestStatus(self, names):
         # 在状态请求时也更新邮件总数
-        self._update_message_count()
-        r = {}
-        if "MESSAGES" in names:
-            r["MESSAGES"] = self.getMessageCount()
-        if "RECENT" in names:
-            r["RECENT"] = self.getRecentCount()
-        if "UIDNEXT" in names:
-            r["UIDNEXT"] = self.getMessageCount() + 1
-        if "UIDVALIDITY" in names:
-            r["UIDVALIDITY"] = self.getUIDValidity()
-        if "UNSEEN" in names:
-            r["UNSEEN"] = self.getUnseenCount()
-        return defer.succeed(r)
+        def build_status(_):
+            r = {}
+            if "MESSAGES" in names:
+                r["MESSAGES"] = self.getMessageCount()
+            if "RECENT" in names:
+                r["RECENT"] = self.getRecentCount()
+            if "UIDNEXT" in names:
+                r["UIDNEXT"] = self.getMessageCount() + 1
+            if "UIDVALIDITY" in names:
+                r["UIDVALIDITY"] = self.getUIDValidity()
+            if "UNSEEN" in names:
+                r["UNSEEN"] = self.getUnseenCount()
+            return r
+
+        return self.refreshMessageCount().addCallback(build_status)
 
     def fetch(self, messages, uid):
-        """边查边返回邮件"""
-        def email_generator():
-            for range_item in messages.ranges:
-                start, end = range_item
+        """Fetch in the API thread pool; Twisted waits on the Deferred."""
+        ranges = list(messages.ranges)
+
+        def fetch_all():
+            results = []
+            for start, end in ranges:
                 _logger.info(f"Fetching messages: {self.name}, range: {start}-{end}")
+                results.extend(self.fetchGenerator(start, end))
+            return results
 
-                for email_data in self.fetchGenerator(start, end):
-                    yield email_data
-
-        # 返回生成器，让IMAP4服务器逐个处理
-        return email_generator()
+        return self.api_lock.run(run_blocking_api, fetch_all)
 
     def fetchGenerator(self, start, end):
-        """通用的邮件获取生成器，边查边返回"""
+        """通用的邮件获取生成器 (runs in the API thread pool)"""
         start = max(start, 1)
 
-        # 根据邮箱类型确定API端点
-        if self.name == "INBOX":
-            endpoint = "/api/mails"
-        elif self.name == "SENT":
-            endpoint = "/api/sendbox"
-        else:
+        endpoint = MAILBOX_ENDPOINTS.get(self.name)
+        if endpoint is None:
             return
 
         # 首先获取服务端邮件总数
-        count_res = httpx.get(
-            f"{settings.proxy_url}{endpoint}?limit=1&offset=0",
-            headers={
-                "Authorization": f"Bearer {self.password}",
-                "x-custom-auth": f"{settings.basic_password}",
-                "Content-Type": "application/json"
-            }
-        )
+        count_res = _api_get(endpoint, self.password, 1, 0)
         if count_res.status_code != 200:
             _logger.error(
                 f"Failed to get {self.name} email count: "
@@ -199,14 +228,7 @@ class SimpleMailbox:
                 f"server_offset={server_offset}"
             )
 
-            res = httpx.get(
-                f"{settings.proxy_url}{endpoint}?limit={limit}&offset={server_offset}",
-                headers={
-                    "Authorization": f"Bearer {self.password}",
-                    "x-custom-auth": f"{settings.basic_password}",
-                    "Content-Type": "application/json"
-                }
-            )
+            res = _api_get(endpoint, self.password, limit, server_offset)
             if res.status_code != 200:
                 _logger.error(
                     f"Failed to fetch {self.name} emails: "
@@ -238,8 +260,9 @@ class SimpleMailbox:
 
 class Account(imap4.MemoryAccount):
 
-    def __init__(self, user, password):
+    def __init__(self, user, password, api_lock=None):
         self.password = password
+        self.api_lock = api_lock or defer.DeferredSemaphore(1)
         super().__init__(user)
 
     def isSubscribed(self, name):
@@ -247,10 +270,8 @@ class Account(imap4.MemoryAccount):
 
     def _emptyMailbox(self, name, id):
         _logger.info(f"New mailbox: {name}, {id}")
-        if name == "INBOX":
-            return SimpleMailbox(name, self.password)
-        if name == "SENT":
-            return SimpleMailbox(name, self.password)
+        if name in MAILBOX_ENDPOINTS:
+            return SimpleMailbox(name, self.password, self.api_lock)
         raise imap4.NoSuchMailbox(name.encode("utf-8"))
 
     def select(self, name, rw=1):
@@ -261,6 +282,27 @@ class SimpleIMAPServer(imap4.IMAP4Server):
     def __init__(self, factory):
         imap4.IMAP4Server.__init__(self)
         self.factory = factory
+        self.api_lock = defer.DeferredSemaphore(1)
+
+    def authenticateLogin(self, user, passwd):
+        if not self.portal:
+            raise UnauthorizedLogin()
+        return self.api_lock.run(
+            self.portal.login,
+            UsernamePassword(user, passwd),
+            self.api_lock,
+            imap4.IAccount,
+        )
+
+    def _cbSelectWork(self, mbox, cmdName, tag):
+        if mbox is None or not hasattr(mbox, "refreshMessageCount"):
+            return imap4.IMAP4Server._cbSelectWork(self, mbox, cmdName, tag)
+        d = mbox.refreshMessageCount()
+        d.addCallback(
+            lambda _: imap4.IMAP4Server._cbSelectWork(self, mbox, cmdName, tag)
+        )
+        d.addErrback(self._ebSelectWork, cmdName, tag)
+        return d
 
     def lineReceived(self, line):
         # _logger.info(f"Received: {line}")
@@ -275,7 +317,8 @@ class SimpleIMAPServer(imap4.IMAP4Server):
 class SimpleRealm:
     def requestAvatar(self, avatarId, mind, *interfaces):
         res = json.loads(avatarId)
-        account = Account(res["username"], res["password"])
+        api_lock = mind if isinstance(mind, defer.DeferredSemaphore) else None
+        account = Account(res["username"], res["password"], api_lock)
         account.addMailbox("INBOX")
         account.addMailbox("SENT")
         return imap4.IAccount, account, lambda: None
@@ -296,10 +339,26 @@ class CustomChecker:
     credentialInterfaces = (IUsernamePassword,)
 
     def requestAvatarId(self, credentials):
-        return defer.succeed(json.dumps({
-            "username": credentials.username.decode(),
-            "password": credentials.password.decode(),
-        }))
+        username = credentials.username.decode()
+        password = credentials.password.decode()
+
+        def check_token():
+            try:
+                res = _api_get(MAILBOX_ENDPOINTS["INBOX"], password, 1, 0)
+            except Exception as e:
+                _logger.error(f"Failed to verify IMAP login: {e}")
+                return False
+            return res.status_code == 200
+
+        def on_checked(ok):
+            if not ok:
+                raise UnauthorizedLogin()
+            return json.dumps({
+                "username": username,
+                "password": password,
+            })
+
+        return run_blocking_api(check_token).addCallback(on_checked)
 
 
 def start_imap_server():
