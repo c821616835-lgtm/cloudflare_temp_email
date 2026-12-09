@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     port: int = 8025
     imap_port: int = 11143
     basic_password: str = ""
+    api_timeout: float = 10.0
+    imap_api_threads: int = 10
 
     class Config:
         env_file = ".env"
