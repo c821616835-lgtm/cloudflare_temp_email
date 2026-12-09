@@ -128,6 +128,14 @@ export default {
         if (!success) {
             return c.text(msgs.FailedToRegisterMsg, 400);
         }
+        // The password may have been overwritten for an existing account, so
+        // passkeys registered under the previous password must not survive.
+        const { success: passkeySuccess } = await c.env.DB.prepare(
+            `DELETE FROM user_passkeys WHERE user_id = (SELECT id FROM users WHERE user_email = ?)`
+        ).bind(email).run();
+        if (!passkeySuccess) {
+            return c.text(msgs.FailedToRegisterMsg, 500);
+        }
         const defaultRole = getStringValue(c.env.USER_DEFAULT_ROLE);
         if (!defaultRole) return c.json({ success: true })
         const user_roles = getUserRoles(c);

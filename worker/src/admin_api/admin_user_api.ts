@@ -98,7 +98,10 @@ export default {
         const { success: addressSuccess } = await c.env.DB.prepare(
             `DELETE FROM users_address WHERE user_id = ?`
         ).bind(user_id).run();
-        if (!success || !addressSuccess) {
+        const { success: passkeySuccess } = await c.env.DB.prepare(
+            `DELETE FROM user_passkeys WHERE user_id = ?`
+        ).bind(user_id).run();
+        if (!success || !addressSuccess || !passkeySuccess) {
             return c.text("Failed to delete user", 500)
         }
         return c.json({ success: true })
@@ -110,10 +113,18 @@ export default {
         if (!user_id) return c.text(msgs.UserNotFoundMsg, 400);
         try {
             checkUserPassword(password);
+            // updated_at marks the credential change; passkey registration
+            // rejects user tokens issued before it.
             const { success } = await c.env.DB.prepare(
-                `UPDATE users SET password = ? WHERE id = ?`
+                `UPDATE users SET password = ?, updated_at = datetime('now') WHERE id = ?`
             ).bind(password, user_id).run();
             if (!success) {
+                return c.text("Failed to reset password", 500)
+            }
+            const { success: passkeySuccess } = await c.env.DB.prepare(
+                `DELETE FROM user_passkeys WHERE user_id = ?`
+            ).bind(user_id).run();
+            if (!passkeySuccess) {
                 return c.text("Failed to reset password", 500)
             }
         } catch (e) {
