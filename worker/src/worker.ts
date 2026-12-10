@@ -168,7 +168,9 @@ app.use('/api/*', async (c, next) => {
 	) {
 		await checkoutUserRolePayload(c);
 	}
-	if (c.req.path.startsWith("/api/address_login")) {
+	if (c.req.path.startsWith("/api/address_login")
+		|| c.req.path === "/api/redeem_auto_login_code"
+	) {
 		await next();
 		return;
 	}

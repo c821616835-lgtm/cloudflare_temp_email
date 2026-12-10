@@ -44,6 +44,7 @@ const showReultModal = ref(false)
 const result = ref("")
 const addressPassword = ref("")
 const createdAddress = ref("")
+const autoLoginCode = ref("")
 
 const newEmail = async () => {
     if (!emailName.value || !emailDomain.value) {
@@ -60,6 +61,12 @@ const newEmail = async () => {
             })
         })
         result.value = res["jwt"];
+        autoLoginCode.value = "";
+        try {
+            autoLoginCode.value = await api.createAutoLoginCode(res["jwt"]);
+        } catch (error) {
+            console.error(error);
+        }
         addressPassword.value = res["password"] || '';
         createdAddress.value = res["address"] || '';
         message.success(t('successTip'))
@@ -70,7 +77,8 @@ const newEmail = async () => {
 }
 
 const getUrlWithJwt = () => {
-    return `${window.location.origin}/?jwt=${result.value}`
+    if (!autoLoginCode.value) return ""
+    return `${window.location.origin}/?login_code=${encodeURIComponent(autoLoginCode.value)}`
 }
 
 onMounted(async () => {
