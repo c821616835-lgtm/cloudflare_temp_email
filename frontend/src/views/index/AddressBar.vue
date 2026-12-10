@@ -1,6 +1,6 @@
 <script setup>
 import useClipboard from 'vue-clipboard3'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { Copy, User, ExchangeAlt } from '@vicons/fa'
@@ -77,8 +77,21 @@ const copy = async () => {
     }
 }
 
+const autoLoginCode = ref('')
+
+watch([showAddressCredential, jwt], async ([show, addressJwt]) => {
+    autoLoginCode.value = ''
+    if (!show || !addressJwt) return
+    try {
+        autoLoginCode.value = await api.createAutoLoginCode(addressJwt)
+    } catch (error) {
+        console.error(error)
+    }
+}, { immediate: true })
+
 const getUrlWithJwt = () => {
-    return `${window.location.origin}/?jwt=${jwt.value}`
+    if (!autoLoginCode.value) return ''
+    return `${window.location.origin}/?login_code=${encodeURIComponent(autoLoginCode.value)}`
 }
 
 const onUserLogin = async () => {

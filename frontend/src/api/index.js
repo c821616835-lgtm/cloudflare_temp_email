@@ -34,7 +34,7 @@ const apiFetch = async (path, options = {}) => {
                 'x-custom-auth': auth.value,
                 'x-admin-auth': adminAuth.value,
                 'x-fingerprint': fingerprint,
-                'Authorization': `Bearer ${jwt.value}`,
+                'Authorization': `Bearer ${options.jwt || jwt.value}`,
                 'Content-Type': 'application/json',
             },
         });
@@ -200,8 +200,30 @@ const bindUserAddress = async () => {
     }
 }
 
+const createAutoLoginCode = async (addressJwt) => {
+    const res = await apiFetch('/api/auto_login_code', {
+        method: 'POST',
+        jwt: addressJwt,
+    });
+    return typeof res?.code === 'string' ? res.code : '';
+}
+
+const redeemAutoLoginCode = async (code) => {
+    const res = await apiFetch('/api/redeem_auto_login_code', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+    });
+    if (typeof res?.jwt !== 'string' || !res.jwt) {
+        throw new Error('invalid auto login code');
+    }
+    jwt.value = res.jwt;
+    await getSettings();
+}
+
 export const api = {
     fetch: apiFetch,
+    createAutoLoginCode,
+    redeemAutoLoginCode,
     getSettings,
     getOpenSettings,
     getUserOpenSettings,

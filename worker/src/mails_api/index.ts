@@ -8,6 +8,7 @@ import auto_reply from './auto_reply'
 import webhook_settings from './webhook_settings';
 import s3_attachment from './s3_attachment';
 import address_auth from './address_auth';
+import auto_login from './auto_login';
 
 export const api = new Hono<HonoCustomType>()
 
@@ -202,3 +203,5 @@ api.delete('/api/clear_sent_items', async (c) => {
 
 api.post('/api/address_change_password', address_auth.changePassword)
 api.post('/api/address_login', address_auth.login)
+api.post('/api/auto_login_code', auto_login.createCode)
+api.post('/api/redeem_auto_login_code', auto_login.redeemCode)
