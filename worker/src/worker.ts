@@ -15,6 +15,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { isUserPayloadCurrent } from './common';
 
 const API_PATHS = [
 	"/api/",
@@ -120,6 +121,7 @@ const checkUserPayload = async (
 		if (payload.exp < Math.floor(Date.now() / 1000)) {
 			return;
 		}
+		if (!await isUserPayloadCurrent(c, payload as UserPayload)) return;
 		c.set("userPayload", payload as UserPayload);
 	} catch (e) {
 		console.error(e);
@@ -207,6 +209,9 @@ app.use('/user_api/*', async (c, next) => {
 		if (!payload.exp) return c.text(msgs.UserTokenExpiredMsg, 401);
 		// exp is in seconds
 		if (payload.exp < Math.floor(Date.now() / 1000)) {
+			return c.text(msgs.UserTokenExpiredMsg, 401)
+		}
+		if (!await isUserPayloadCurrent(c, payload as UserPayload)) {
 			return c.text(msgs.UserTokenExpiredMsg, 401)
 		}
 		c.set("userPayload", payload as UserPayload);

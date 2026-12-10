@@ -108,6 +108,7 @@ export default {
             deviceType: credentialDeviceType,
             backedUp: credentialBackedUp,
             transports: credential?.response?.transports,
+            userEmail: user.user_email,
         };
 
         // Store the credential ID in the database
@@ -136,15 +137,19 @@ export default {
         if (!passkey_id) {
             return c.text("Invalid request", 400);
         }
-        const { user_id, counter, passkey } = await c.env.DB.prepare(
-            `SELECT user_id, counter, passkey FROM user_passkeys WHERE passkey_id = ?`
+        const { user_id, counter, passkey, user_email } = await c.env.DB.prepare(
+            `SELECT p.user_id, p.counter, p.passkey, u.user_email FROM user_passkeys p`
+            + ` JOIN users u ON u.id = p.user_id WHERE p.passkey_id = ?`
         ).bind(passkey_id).first<{
-            counter: number; passkey: string; user_id: number;
+            counter: number; passkey: string; user_id: number; user_email: string;
         }>() || {};
-        if (!passkey) {
+        if (!passkey || !user_email) {
             return c.text("Passkey not found", 404);
         }
         const passkeyData = JSON.parse(passkey) as Passkey;
+        if (passkeyData.userEmail && passkeyData.userEmail !== user_email) {
+            return c.text("Passkey not found", 404);
+        }
         // Verify the registration response
         const verification = await verifyAuthenticationResponse({
             response: credential,
@@ -181,13 +186,6 @@ export default {
             `UPDATE user_passkeys SET updated_at = datetime('now') WHERE passkey_id = ?`
         ).bind(passkey_id).run();
 
-        // return jwt
-        const { user_email } = await c.env.DB.prepare(
-            `SELECT user_email FROM users WHERE id = ?`
-        ).bind(user_id).first<{ user_email: string }>() || {};
-        if (!user_email) {
-            return c.text("User not found", 404);
-        }
         // create jwt
         const jwt = await Jwt.sign({
             user_email: user_email,

@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_email TEXT UNIQUE NOT NULL,
     password TEXT NOT NULL,
     user_info TEXT,

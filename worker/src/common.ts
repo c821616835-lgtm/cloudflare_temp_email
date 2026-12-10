@@ -444,6 +444,36 @@ export const commonParseMail = async (parsedEmailContext: ParsedEmailContext): P
     return undefined;
 }
 
+// users.id may be reused by SQLite on databases created before it was AUTOINCREMENT,
+// so rows keyed by a deleted user's id must be gone before a new user row is inserted.
+export const orphanUserDataCleanupStatements = (
+    c: Context<HonoCustomType>
+): D1PreparedStatement[] => [
+    c.env.DB.prepare(`DELETE FROM user_roles WHERE user_id NOT IN (SELECT id FROM users)`),
+    c.env.DB.prepare(`DELETE FROM user_passkeys WHERE user_id NOT IN (SELECT id FROM users)`),
+    c.env.DB.prepare(`DELETE FROM users_address WHERE user_id NOT IN (SELECT id FROM users)`),
+];
+
+export const insertUserWithCleanup = async (
+    c: Context<HonoCustomType>, insertUser: D1PreparedStatement
+): Promise<D1Result> => {
+    const results = await c.env.DB.batch([
+        ...orphanUserDataCleanupStatements(c),
+        insertUser,
+    ]);
+    return results[results.length - 1];
+}
+
+export const isUserPayloadCurrent = async (
+    c: Context<HonoCustomType>, payload: UserPayload
+): Promise<boolean> => {
+    if (!payload?.user_id || !payload?.user_email) return false;
+    const db_user_id = await c.env.DB.prepare(
+        `SELECT id FROM users WHERE id = ? AND user_email = ?`
+    ).bind(payload.user_id, payload.user_email).first<number | undefined | null>("id");
+    return !!db_user_id;
+}
+
 export const commonGetUserRole = async (
     c: Context<HonoCustomType>, user_id: number
 ): Promise<UserRole | undefined | null> => {

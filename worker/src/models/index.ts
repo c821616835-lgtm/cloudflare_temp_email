@@ -11,6 +11,7 @@ export type Passkey = {
     deviceType: CredentialDeviceType;
     backedUp: boolean;
     transports?: AuthenticatorTransportFuture[];
+    userEmail?: string;
 };
 
 export class AdminWebhookSettings {
