@@ -3,7 +3,7 @@ import { Context } from 'hono';
 import { CONSTANTS } from '../constants';
 import { getJsonSetting, saveSetting, checkUserPassword, getDomains, getUserRoles } from '../utils';
 import { UserSettings, GeoData, UserInfo, RoleAddressConfig } from "../models";
-import { handleListQuery } from '../common'
+import { handleListQuery, insertUserWithCleanup } from '../common'
 import UserBindAddressModule from '../user_api/bind_address';
 import i18n from '../i18n';
 
@@ -70,12 +70,12 @@ export default {
         const userInfo = new UserInfo(geoData, email);
         try {
             checkUserPassword(password);
-            const { success } = await c.env.DB.prepare(
+            const { success } = await insertUserWithCleanup(c, c.env.DB.prepare(
                 `INSERT INTO users (user_email, password, user_info)`
                 + ` VALUES (?, ?, ?)`
             ).bind(
                 email, password, JSON.stringify(userInfo)
-            ).run();
+            ));
             if (!success) {
                 return c.text("Failed to register", 500)
             }
@@ -92,13 +92,13 @@ export default {
         const { user_id } = c.req.param();
         const msgs = i18n.getMessagesbyContext(c);
         if (!user_id) return c.text(msgs.UserNotFoundMsg, 400);
-        const { success } = await c.env.DB.prepare(
-            `DELETE FROM users WHERE id = ?`
-        ).bind(user_id).run();
-        const { success: addressSuccess } = await c.env.DB.prepare(
-            `DELETE FROM users_address WHERE user_id = ?`
-        ).bind(user_id).run();
-        if (!success || !addressSuccess) {
+        const results = await c.env.DB.batch([
+            c.env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(user_id),
+            c.env.DB.prepare(`DELETE FROM users_address WHERE user_id = ?`).bind(user_id),
+            c.env.DB.prepare(`DELETE FROM user_roles WHERE user_id = ?`).bind(user_id),
+            c.env.DB.prepare(`DELETE FROM user_passkeys WHERE user_id = ?`).bind(user_id),
+        ]);
+        if (results.some((r) => !r.success)) {
             return c.text("Failed to delete user", 500)
         }
         return c.json({ success: true })

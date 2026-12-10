@@ -6,6 +6,7 @@ import { checkCfTurnstile, getJsonSetting, checkUserPassword, getUserRoles, getS
 import { CONSTANTS } from "../constants";
 import { GeoData, UserInfo, UserSettings } from "../models";
 import { sendMail } from "../mails_api/send_mail_api";
+import { insertUserWithCleanup } from "../common";
 
 export default {
     verifyCode: async (c: Context<HonoCustomType>) => {
@@ -98,12 +99,12 @@ export default {
         // if not enable mail verify, do not on conflict update
         if (!settings.enableMailVerify) {
             try {
-                const { success } = await c.env.DB.prepare(
+                const { success } = await insertUserWithCleanup(c, c.env.DB.prepare(
                     `INSERT INTO users (user_email, password, user_info)`
                     + ` VALUES (?, ?, ?)`
                 ).bind(
                     email, password, JSON.stringify(userInfo)
-                ).run();
+                ));
                 if (!success) {
                     return c.text(msgs.FailedToRegisterMsg, 500)
                 }
@@ -117,14 +118,14 @@ export default {
             return c.json({ success: true })
         }
         // if enable mail verify, on conflict update
-        const { success } = await c.env.DB.prepare(
+        const { success } = await insertUserWithCleanup(c, c.env.DB.prepare(
             `INSERT INTO users (user_email, password, user_info)`
             + ` VALUES (?, ?, ?)`
             + ` ON CONFLICT(user_email) DO UPDATE SET password = ?, user_info = ?, updated_at = datetime('now')`
         ).bind(
             email, password, JSON.stringify(userInfo),
             password, JSON.stringify(userInfo)
-        ).run();
+        ));
         if (!success) {
             return c.text(msgs.FailedToRegisterMsg, 400);
         }

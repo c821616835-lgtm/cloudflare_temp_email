@@ -5,6 +5,7 @@ import i18n from '../i18n';
 import { getJsonSetting, getStringValue, getUserRoles } from '../utils';
 import { UserOauth2Settings } from '../models';
 import { CONSTANTS } from '../constants';
+import { insertUserWithCleanup } from '../common';
 
 
 export default {
@@ -94,13 +95,13 @@ export default {
             return c.text(`${msgs.UserMailDomainMustInMsg} ${JSON.stringify(setting.mailAllowList, null, 2)}`, 400)
         }
         // insert or update user
-        const { success } = await c.env.DB.prepare(
+        const { success } = await insertUserWithCleanup(c, c.env.DB.prepare(
             `INSERT INTO users (user_email, password, user_info)`
             + ` VALUES (?, '', ?)`
             + ` ON CONFLICT(user_email) DO UPDATE SET updated_at = datetime('now')`
         ).bind(
             email, JSON.stringify(userInfo)
-        ).run();
+        ));
         if (!success) {
             return c.text(msgs.FailedToRegisterMsg, 500)
         }
