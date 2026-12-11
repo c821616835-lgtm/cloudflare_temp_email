@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { Jwt } from 'hono/utils/jwt'
+import { signAddressJwtById } from '../address_jwt'
 
 import i18n from '../i18n'
 import { sendAdminInternalMail, getJsonSetting, saveSetting, getUserRoles, getBooleanValue, hashPassword } from '../utils'
@@ -121,13 +121,10 @@ api.delete('/admin/clear_sent_items/:id', async (c) => {
 
 api.get('/admin/show_password/:id', async (c) => {
     const { id } = c.req.param();
-    const name = await c.env.DB.prepare(
-        `SELECT name FROM address WHERE id = ? `
-    ).bind(id).first("name");
-    const jwt = await Jwt.sign({
-        address: name,
-        address_id: id
-    }, c.env.JWT_SECRET, "HS256")
+    const jwt = await signAddressJwtById(c, id);
+    if (!jwt) {
+        return c.text("Address not found", 404)
+    }
     return c.json({
         jwt: jwt
     })

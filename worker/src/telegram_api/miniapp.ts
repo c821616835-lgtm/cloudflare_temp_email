@@ -1,5 +1,5 @@
 import { Context } from "hono";
-import { Jwt } from 'hono/utils/jwt'
+import { verifyAddressJwt } from '../address_jwt';
 import { CONSTANTS } from "../constants";
 import { bindTelegramAddress, jwtListToAddressData, tgUserNewAddress, unbindTelegramAddress } from "./common";
 import { checkCfTurnstile } from "../utils";
@@ -68,8 +68,9 @@ async function getTelegramBindAddress(c: Context<HonoCustomType>): Promise<Respo
         const res = [];
         for (const jwt of jwtList) {
             try {
-                const { address } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
-                res.push({ address, jwt });
+                const payload = await verifyAddressJwt(c, jwt);
+                if (!payload) continue;
+                res.push({ address: payload.address, jwt });
             } catch (e) {
                 console.error(`failed to verify jwt with error: ${e}`)
                 continue;

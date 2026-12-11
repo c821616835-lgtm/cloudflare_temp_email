@@ -1,6 +1,7 @@
 import { Context } from "hono";
 import { Jwt } from "hono/utils/jwt";
 import { CONSTANTS } from "../constants";
+import { verifyAddressJwt } from "../address_jwt";
 import { getBooleanValue, getIntValue, getJsonSetting } from "../utils";
 import { deleteAddressWithData, newAddress, generateRandomName } from "../common";
 
@@ -57,17 +58,14 @@ export const jwtListToAddressData = async (
     const invalidJwtList = [] as string[];
     for (const jwt of jwtList) {
         try {
-            const { address, address_id } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
-            const name = await c.env.DB.prepare(
-                `SELECT name FROM address WHERE id = ? `
-            ).bind(address_id).first("name");
-            if (!name) {
-                addressList.push("无效地址");
+            const payload = await verifyAddressJwt(c, jwt);
+            if (!payload) {
+                addressList.push("无效凭证");
                 invalidJwtList.push(jwt);
                 continue;
             }
-            addressList.push(address as string);
-            addressIdMap[address as string] = address_id as number;
+            addressList.push(payload.address);
+            addressIdMap[payload.address] = payload.address_id;
         } catch (e) {
             addressList.push("无效凭证");
             invalidJwtList.push(jwt);
@@ -80,10 +78,11 @@ export const jwtListToAddressData = async (
 export const bindTelegramAddress = async (
     c: Context<HonoCustomType>, userId: string, jwt: string
 ): Promise<string> => {
-    const { address } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
-    if (!address) {
+    const payload = await verifyAddressJwt(c, jwt);
+    if (!payload) {
         throw Error("无效凭证");
     }
+    const address = payload.address;
     const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
     const { addressIdMap } = await jwtListToAddressData(c, jwtList);
     if (address as string in addressIdMap) {
