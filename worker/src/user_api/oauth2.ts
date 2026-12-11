@@ -104,9 +104,42 @@ export default {
         if (!success) {
             return c.text(msgs.FailedToRegisterMsg, 500)
         }
-        const { id: user_id } = await c.env.DB.prepare(
+        const existingUserId = await c.env.DB.prepare(
             `SELECT id FROM users where user_email = ?`
-        ).bind(email).first() || {};
+        ).bind(email).first<number | undefined | null>("id");
+        if (!existingUserId) {
+            return c.text(msgs.UserNotFoundMsg, 400)
+        }
+        // A password on this row was set without the provider confirming the
+        // email (e.g. registration with mail verification off), so whoever set it
+        // may not own the email. Clear it and move the row to a new id: user JWTs
+        // are not checked against the database, so tokens already issued for the
+        // old id (via password or passkey) must stop matching this account.
+        // The new id is above every id referenced anywhere, so it cannot pick up
+        // rows left behind by a deleted user.
+        const relinkedUserId = await c.env.DB.prepare(
+            `UPDATE users SET id = (SELECT MAX(m) + 1 FROM (`
+            + ` SELECT MAX(id) AS m FROM users`
+            + ` UNION ALL SELECT MAX(user_id) FROM user_roles`
+            + ` UNION ALL SELECT MAX(user_id) FROM user_passkeys`
+            + ` UNION ALL SELECT MAX(user_id) FROM users_address)),`
+            + ` password = '', updated_at = datetime('now')`
+            + ` WHERE id = ? AND password != '' RETURNING id`
+        ).bind(existingUserId).first<number | undefined | null>("id");
+        if (relinkedUserId) {
+            await c.env.DB.prepare(
+                `DELETE FROM user_passkeys WHERE user_id = ?`
+            ).bind(existingUserId).run();
+            await c.env.DB.prepare(
+                `UPDATE user_roles SET user_id = ? WHERE user_id = ?`
+            ).bind(relinkedUserId, existingUserId).run();
+            await c.env.DB.prepare(
+                `UPDATE users_address SET user_id = ? WHERE user_id = ?`
+            ).bind(relinkedUserId, existingUserId).run();
+        }
+        const user_id = relinkedUserId || await c.env.DB.prepare(
+            `SELECT id FROM users where user_email = ? AND password = ''`
+        ).bind(email).first<number | undefined | null>("id");
         if (!user_id) {
             return c.text(msgs.UserNotFoundMsg, 400)
         }
