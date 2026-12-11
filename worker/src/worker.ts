@@ -146,8 +146,9 @@ const checkoutUserRolePayload = async (
 	}
 }
 
-// api auth
-app.use('/api/*', async (c, next) => {
+const checkSitePassword = (
+	c: Context<HonoCustomType>
+): Response | null => {
 	// check header x-custom-auth
 	const passwords = getPasswords(c);
 	if (passwords && passwords.length > 0) {
@@ -158,6 +159,13 @@ app.use('/api/*', async (c, next) => {
 			return c.text(messages.CustomAuthPasswordMsg, 401)
 		}
 	}
+	return null;
+}
+
+// api auth
+app.use('/api/*', async (c, next) => {
+	const sitePasswordResponse = checkSitePassword(c);
+	if (sitePasswordResponse) return sitePasswordResponse;
 	if (c.req.path.startsWith("/api/new_address")) {
 		await checkUserPayload(c);
 		await next();
@@ -184,6 +192,11 @@ app.use('/api/*', async (c, next) => {
 });
 // user_api auth
 app.use('/user_api/*', async (c, next) => {
+	// open_settings is needed by the UI before the site password is entered
+	if (c.req.path !== "/user_api/open_settings") {
+		const sitePasswordResponse = checkSitePassword(c);
+		if (sitePasswordResponse) return sitePasswordResponse;
+	}
 	if (
 		c.req.path.startsWith("/user_api/open_settings")
 		|| c.req.path.startsWith("/user_api/register")
