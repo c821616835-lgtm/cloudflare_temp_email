@@ -1,0 +1,27 @@
+name = "mailbox_token_revocation_test"
+main = "../src/worker.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = [ "nodejs_compat" ]
+
+# Obvious placeholders for the local test runtime. Not production secrets.
+[vars]
+JWT_SECRET = "placeholder-jwt-secret"
+ENABLE_ADDRESS_PASSWORD = "true"
+ENABLE_USER_CREATE_EMAIL = "true"
+ENABLE_USER_DELETE_EMAIL = "true"
+ENABLE_AUTO_REPLY = "true"
+ENABLE_WEBHOOK = "true"
+PREFIX = ""
+DEFAULT_DOMAINS = ["example.test"]
+DOMAINS = ["example.test"]
+ADMIN_PASSWORDS = ["placeholder-admin-auth"]
+TELEGRAM_BOT_TOKEN = "placeholder-telegram-bot-token"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mailbox-token-revocation-test"
+database_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "mailbox-token-revocation-test"
