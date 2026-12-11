@@ -1,6 +1,5 @@
 import { Context, Hono } from 'hono'
 import { cors } from 'hono/cors';
-import { jwt } from 'hono/jwt'
 import { Jwt } from 'hono/utils/jwt'
 
 import { api as commonApi } from './commom_api';
@@ -15,6 +14,7 @@ import { email } from './email';
 import { scheduled } from './scheduled';
 import { getAdminPasswords, getPasswords, getBooleanValue, getStringArray } from './utils';
 import { checkIpBlacklist } from './ip_blacklist';
+import { getBearerToken, verifyAddressJwt } from './address_jwt';
 
 const API_PATHS = [
 	"/api/",
@@ -174,7 +174,11 @@ app.use('/api/*', async (c, next) => {
 	}
 
 	try {
-		return await jwt({ secret: c.env.JWT_SECRET, alg: "HS256" })(c, next);
+		const payload = await verifyAddressJwt(c, getBearerToken(c));
+		if (!payload) throw new Error("Invalid address credential");
+		c.set("jwtPayload", payload);
+		await next();
+		return;
 	} catch (e) {
 		console.warn(e);
 		const lang = c.get("lang") || c.env.DEFAULT_LANG;
@@ -220,7 +224,9 @@ app.use('/user_api/*', async (c, next) => {
 	if (c.req.path.startsWith('/user_api/bind_address')
 		&& c.req.method === 'POST'
 	) {
-		return jwt({ secret: c.env.JWT_SECRET, alg: "HS256" })(c, next);
+		const payload = await verifyAddressJwt(c, getBearerToken(c));
+		if (!payload) return c.text(msgs.InvalidAddressCredentialMsg, 401);
+		c.set("jwtPayload", payload);
 	}
 	await next();
 });

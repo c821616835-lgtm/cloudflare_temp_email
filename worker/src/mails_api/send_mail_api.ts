@@ -1,5 +1,5 @@
 import { Context, Hono } from 'hono'
-import { Jwt } from 'hono/utils/jwt'
+import { verifyAddressJwt } from '../address_jwt'
 import { createMimeMessage } from 'mimetext';
 import { Resend } from 'resend';
 import { WorkerMailer, WorkerMailerOptions } from 'worker-mailer';
@@ -255,12 +255,14 @@ api.post('/api/send_mail', async (c) => {
 api.post('/external/api/send_mail', async (c) => {
     const { token } = await c.req.json();
     try {
-        const { address } = await Jwt.verify(token, c.env.JWT_SECRET, "HS256");
-        if (!address) {
-            return c.text("No address", 400)
+        const payload = await verifyAddressJwt(c, token);
+        if (!payload) {
+            const lang = c.get("lang") || c.env.DEFAULT_LANG;
+            const msgs = i18n.getMessages(lang);
+            return c.text(msgs.InvalidAddressCredentialMsg, 401)
         }
         const reqJson = await c.req.json();
-        await sendMail(c, address as string, reqJson);
+        await sendMail(c, payload.address, reqJson);
         return c.json({ status: "ok" })
     } catch (e) {
         console.error("Failed to send mail", e);

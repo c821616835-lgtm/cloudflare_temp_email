@@ -368,6 +368,11 @@ export async function sendMailToTelegram(
     if (!userId) {
         return;
     }
+    const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
+    const { addressIdMap } = await jwtListToAddressData(c, jwtList);
+    if (!(address in addressIdMap)) {
+        return;
+    }
     await bot.telegram.sendMessage(userId, mail, {
         ...Markup.inlineKeyboard([
             ...miniAppButtons,

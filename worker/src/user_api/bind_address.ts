@@ -1,5 +1,5 @@
 import { Context } from 'hono';
-import { Jwt } from 'hono/utils/jwt'
+import { signAddressJwtById } from '../address_jwt'
 
 import { UserSettings, RoleAddressConfig } from "../models";
 import { getJsonSetting } from "../utils"
@@ -181,13 +181,10 @@ const UserBindAddressModule = {
             return c.text("Address not binded", 400)
         }
         // generate jwt
-        const name = await c.env.DB.prepare(
-            `SELECT name FROM address WHERE id = ? `
-        ).bind(address_id).first("name");
-        const jwt = await Jwt.sign({
-            address: name,
-            address_id: address_id
-        }, c.env.JWT_SECRET, "HS256")
+        const jwt = await signAddressJwtById(c, address_id);
+        if (!jwt) {
+            return c.text("Address not found", 400)
+        }
         return c.json({
             jwt: jwt
         })

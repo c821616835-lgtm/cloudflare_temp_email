@@ -1,9 +1,9 @@
 import { Context } from 'hono';
-import { Jwt } from 'hono/utils/jwt'
 
 import { getBooleanValue, getDomains, getStringValue, getIntValue, getUserRoles, getDefaultDomains, getJsonSetting, getAnotherWorkerList, hashPassword } from './utils';
 import { unbindTelegramByAddress } from './telegram_api/common';
 import { CONSTANTS } from './constants';
+import { signAddressJwt } from './address_jwt';
 import { AdminWebhookSettings, WebhookMail, WebhookSettings } from './models';
 
 const DEFAULT_NAME_REGEX = /[^a-z0-9]/g;
@@ -194,18 +194,18 @@ export const newAddress = async (
         }
         throw new Error("Failed to create address")
     }
-    const address_id = await c.env.DB.prepare(
-        `SELECT id FROM address where name = ?`
-    ).bind(name).first<number>("id");
-
     // 如果启用地址密码功能，自动生成密码
     const generatedPassword = await generatePasswordForAddress(c, name);
 
+    const addressRow = await c.env.DB.prepare(
+        `SELECT id, name, password FROM address where name = ?`
+    ).bind(name).first<{ id: number, name: string, password: string | null }>();
+    if (!addressRow) {
+        throw new Error("Failed to create address")
+    }
+
     // create jwt
-    const jwt = await Jwt.sign({
-        address: name,
-        address_id: address_id
-    }, c.env.JWT_SECRET, "HS256")
+    const jwt = await signAddressJwt(c, addressRow);
     return {
         jwt: jwt,
         address: name,
