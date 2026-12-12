@@ -9,6 +9,7 @@ import { check_if_junk_mail } from "./check_junk";
 import { remove_attachment_if_need } from "./check_attachment";
 import { EmailRuleSettings } from "../models";
 import { CONSTANTS } from "../constants";
+import { getInboundMailLimits, insertRawMailWithinLimits, rawByteLength } from "./storage_limits";
 
 
 async function email(message: ForwardableEmailMessage, env: Bindings, ctx: ExecutionContext) {
@@ -17,7 +18,18 @@ async function email(message: ForwardableEmailMessage, env: Bindings, ctx: Execu
         console.log(`Reject message from ${message.from} to ${message.to}`);
         return;
     }
+    const limits = getInboundMailLimits(env);
+    if (message.rawSize > limits.maxMessageBytes) {
+        message.setReject("Message too large");
+        console.log(`Message too large from ${message.from} to ${message.to}: ${message.rawSize} bytes`);
+        return;
+    }
     const rawEmail = await new Response(message.raw).text();
+    if (rawByteLength(rawEmail) > limits.maxMessageBytes) {
+        message.setReject("Message too large");
+        console.log(`Message too large from ${message.from} to ${message.to}`);
+        return;
+    }
     const parsedEmailContext: ParsedEmailContext = {
         rawEmail: rawEmail
     };
@@ -34,12 +46,12 @@ async function email(message: ForwardableEmailMessage, env: Bindings, ctx: Execu
         console.error("check junk mail error", error);
     }
 
-    // check if unknown address mail
+    // reject unknown address mail unless catch-all is explicitly enabled
     try {
         const emailRuleSettings = await getJsonSetting<EmailRuleSettings>(
             { env: env } as Context<HonoCustomType>, CONSTANTS.EMAIL_RULE_SETTINGS_KEY
         );
-        if (emailRuleSettings?.blockReceiveUnknowAddressEmail) {
+        if (emailRuleSettings?.blockReceiveUnknowAddressEmail !== false) {
             const db_address_id = await env.DB.prepare(
                 `SELECT id FROM address where name = ? `
             ).bind(message.to).first("id");
@@ -51,6 +63,8 @@ async function email(message: ForwardableEmailMessage, env: Bindings, ctx: Execu
         }
     } catch (error) {
         console.error("check unknown address mail error", error);
+        message.setReject("Temporary failure, try again later");
+        return;
     }
 
     // remove attachment if configured or size > 2MB
@@ -63,18 +77,19 @@ async function email(message: ForwardableEmailMessage, env: Bindings, ctx: Execu
     const message_id = message.headers.get("Message-ID");
     // save email
     try {
-        const { success } = await env.DB.prepare(
-            `INSERT INTO raw_mails (source, address, raw, message_id) VALUES (?, ?, ?, ?)`
-        ).bind(
-            message.from, message.to, parsedEmailContext.rawEmail, message_id
-        ).run();
-        if (!success) {
-            message.setReject(`Failed save message to ${message.to}`);
-            console.error(`Failed save message from ${message.from} to ${message.to}`);
+        const saved = await insertRawMailWithinLimits(
+            env.DB, limits, message.from, message.to, parsedEmailContext.rawEmail, message_id
+        );
+        if (!saved) {
+            message.setReject(`Mailbox storage limit reached for ${message.to}`);
+            console.log(`Storage limit reached, reject message from ${message.from} to ${message.to}`);
+            return;
         }
     }
     catch (error) {
         console.error("save email error", error);
+        message.setReject(`Failed save message to ${message.to}`);
+        return;
     }
 
     // forward email
