@@ -49,6 +49,13 @@ type Bindings = {
     DISABLE_SHOW_GITHUB: string | boolean | undefined
     FORWARD_ADDRESS_LIST: string | string[] | undefined
 
+    INBOUND_MAX_MESSAGE_BYTES: string | number | undefined
+    INBOUND_MAX_MESSAGES_PER_ADDRESS: string | number | undefined
+    INBOUND_MAX_BYTES_PER_ADDRESS: string | number | undefined
+    INBOUND_MAX_MESSAGES_PER_SENDER: string | number | undefined
+    INBOUND_MAX_BYTES_PER_SENDER: string | number | undefined
+    INBOUND_MAX_TOTAL_BYTES: string | number | undefined
+
     ENABLE_CHECK_JUNK_MAIL: string | boolean | undefined
     JUNK_MAIL_CHECK_LIST: string | string[] | undefined
     JUNK_MAIL_FORCE_PASS_LIST: string | string[] | undefined
