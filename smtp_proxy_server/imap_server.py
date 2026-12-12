@@ -7,6 +7,7 @@ from twisted.mail import imap4
 from zope.interface import implementer
 from twisted.cred.portal import Portal, IRealm
 from twisted.internet import protocol, reactor, defer
+from twisted.internet.threads import deferToThread
 from twisted.cred.checkers import ICredentialsChecker, IUsernamePassword
 
 from config import settings
@@ -65,31 +66,45 @@ class SimpleMailbox:
         self.addListener = self.listeners.append
         self.removeListener = self.listeners.remove
         self.message_count = 0
-        self._update_message_count()
 
-    def _update_message_count(self):
+    def _endpoint(self):
+        if self.name == "INBOX":
+            return "/api/mails"
+        if self.name == "SENT":
+            return "/api/sendbox"
+        return None
+
+    def _api_get(self, endpoint, limit, offset):
+        # Blocking; only call from a thread pool, never the reactor thread.
+        return httpx.get(
+            f"{settings.proxy_url}{endpoint}?limit={limit}&offset={offset}",
+            headers={
+                "Authorization": f"Bearer {self.password}",
+                "x-custom-auth": f"{settings.basic_password}",
+                "Content-Type": "application/json"
+            },
+            timeout=settings.api_timeout,
+        )
+
+    def _fetch_message_count(self):
         """主动获取邮件总数"""
+        endpoint = self._endpoint()
+        if endpoint is None:
+            return self.message_count
         try:
-            if self.name == "INBOX":
-                endpoint = "/api/mails"
-            elif self.name == "SENT":
-                endpoint = "/api/sendbox"
-            else:
-                return
-
-            res = httpx.get(
-                f"{settings.proxy_url}{endpoint}?limit=1&offset=0",
-                headers={
-                    "Authorization": f"Bearer {self.password}",
-                    "x-custom-auth": f"{settings.basic_password}",
-                    "Content-Type": "application/json"
-                }
-            )
+            res = self._api_get(endpoint, 1, 0)
             if res.status_code == 200:
-                self.message_count = res.json()["count"]
-                # _logger.info(f"Updated {self.name} message count: {self.message_count}")
+                return res.json()["count"]
         except Exception as e:
             _logger.error(f"Failed to update message count for {self.name}: {e}")
+        return self.message_count
+
+    def refresh_message_count(self):
+        def _store(count):
+            self.message_count = count
+            return self
+
+        return deferToThread(self._fetch_message_count).addCallback(_store)
 
     def getFlags(self):
         return ["\\Seen"]
@@ -98,8 +113,8 @@ class SimpleMailbox:
         return 0
 
     def getMessageCount(self):
-        # 每次请求时更新邮件总数
-        self._update_message_count()
+        # Twisted calls this synchronously; the count is refreshed by
+        # Account.select and requestStatus before it is read.
         return self.message_count
 
     def getRecentCount(self):
@@ -119,54 +134,43 @@ class SimpleMailbox:
 
     def requestStatus(self, names):
         # 在状态请求时也更新邮件总数
-        self._update_message_count()
-        r = {}
-        if "MESSAGES" in names:
-            r["MESSAGES"] = self.getMessageCount()
-        if "RECENT" in names:
-            r["RECENT"] = self.getRecentCount()
-        if "UIDNEXT" in names:
-            r["UIDNEXT"] = self.getMessageCount() + 1
-        if "UIDVALIDITY" in names:
-            r["UIDVALIDITY"] = self.getUIDValidity()
-        if "UNSEEN" in names:
-            r["UNSEEN"] = self.getUnseenCount()
-        return defer.succeed(r)
+        def _status(_):
+            r = {}
+            if "MESSAGES" in names:
+                r["MESSAGES"] = self.getMessageCount()
+            if "RECENT" in names:
+                r["RECENT"] = self.getRecentCount()
+            if "UIDNEXT" in names:
+                r["UIDNEXT"] = self.getMessageCount() + 1
+            if "UIDVALIDITY" in names:
+                r["UIDVALIDITY"] = self.getUIDValidity()
+            if "UNSEEN" in names:
+                r["UNSEEN"] = self.getUnseenCount()
+            return r
+
+        return self.refresh_message_count().addCallback(_status)
 
     def fetch(self, messages, uid):
-        """边查边返回邮件"""
-        def email_generator():
-            for range_item in messages.ranges:
-                start, end = range_item
-                _logger.info(f"Fetching messages: {self.name}, range: {start}-{end}")
+        return deferToThread(self._fetch_all, messages)
 
-                for email_data in self.fetchGenerator(start, end):
-                    yield email_data
-
-        # 返回生成器，让IMAP4服务器逐个处理
-        return email_generator()
+    def _fetch_all(self, messages):
+        results = []
+        for range_item in messages.ranges:
+            start, end = range_item
+            _logger.info(f"Fetching messages: {self.name}, range: {start}-{end}")
+            results.extend(self.fetchGenerator(start, end))
+        return results
 
     def fetchGenerator(self, start, end):
         """通用的邮件获取生成器，边查边返回"""
         start = max(start, 1)
 
-        # 根据邮箱类型确定API端点
-        if self.name == "INBOX":
-            endpoint = "/api/mails"
-        elif self.name == "SENT":
-            endpoint = "/api/sendbox"
-        else:
+        endpoint = self._endpoint()
+        if endpoint is None:
             return
 
         # 首先获取服务端邮件总数
-        count_res = httpx.get(
-            f"{settings.proxy_url}{endpoint}?limit=1&offset=0",
-            headers={
-                "Authorization": f"Bearer {self.password}",
-                "x-custom-auth": f"{settings.basic_password}",
-                "Content-Type": "application/json"
-            }
-        )
+        count_res = self._api_get(endpoint, 1, 0)
         if count_res.status_code != 200:
             _logger.error(
                 f"Failed to get {self.name} email count: "
@@ -199,14 +203,7 @@ class SimpleMailbox:
                 f"server_offset={server_offset}"
             )
 
-            res = httpx.get(
-                f"{settings.proxy_url}{endpoint}?limit={limit}&offset={server_offset}",
-                headers={
-                    "Authorization": f"Bearer {self.password}",
-                    "x-custom-auth": f"{settings.basic_password}",
-                    "Content-Type": "application/json"
-                }
-            )
+            res = self._api_get(endpoint, limit, server_offset)
             if res.status_code != 200:
                 _logger.error(
                     f"Failed to fetch {self.name} emails: "
@@ -254,7 +251,10 @@ class Account(imap4.MemoryAccount):
         raise imap4.NoSuchMailbox(name.encode("utf-8"))
 
     def select(self, name, rw=1):
-        return imap4.MemoryAccount.select(self, name)
+        mbox = imap4.MemoryAccount.select(self, name)
+        if mbox is None:
+            return None
+        return mbox.refresh_message_count()
 
 
 class SimpleIMAPServer(imap4.IMAP4Server):
@@ -278,7 +278,12 @@ class SimpleRealm:
         account = Account(res["username"], res["password"])
         account.addMailbox("INBOX")
         account.addMailbox("SENT")
-        return imap4.IAccount, account, lambda: None
+        d = defer.gatherResults([
+            mbox.refresh_message_count()
+            for mbox in account.mailboxes.values()
+        ])
+        d.addCallback(lambda _: (imap4.IAccount, account, lambda: None))
+        return d
 
 
 class IMAPFactory(protocol.Factory):
