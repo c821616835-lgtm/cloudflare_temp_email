@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     port: int = 8025
     imap_port: int = 11143
     basic_password: str = ""
+    # Seconds a single mail API request may take before the proxy gives up.
+    api_timeout: float = 1.5
+    max_message_size: int = 1024 * 1024
 
     class Config:
         env_file = ".env"

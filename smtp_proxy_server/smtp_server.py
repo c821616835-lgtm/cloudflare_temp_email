@@ -30,6 +30,8 @@ class CustomSMTPHandler:
         )
         if not isinstance(session.auth_data, LoginPassword):
             return '530 Authentication required'
+        if len(envelope.original_content or b"") > settings.max_message_size:
+            return '552 Message exceeds maximum size'
         if len(envelope.rcpt_tos) != 1:
             return '500 Only one recipient allowed'
         # Only one recipient allowed
@@ -102,18 +104,25 @@ class CustomSMTPHandler:
         }
         _logger.info(f"Send mail {dict(send_body, token='***')}")
         try:
-            res = httpx.post(
-                f"{settings.proxy_url}/external/api/send_mail",
-                json=send_body, headers={
-                    "Content-Type": "application/json"
-                }
-            )
+            async with httpx.AsyncClient(timeout=settings.api_timeout) as client:
+                res = await asyncio.wait_for(
+                    client.post(
+                        f"{settings.proxy_url}/external/api/send_mail",
+                        json=send_body, headers={
+                            "Content-Type": "application/json"
+                        }
+                    ),
+                    timeout=settings.api_timeout,
+                )
             if res.status_code != 200:
                 _logger.error(
                     "Failed to send mail "
                     f"code=[{res.status_code}] text=[{res.text}]"
                 )
                 return f'500 Internal server error code=[{res.status_code}] text=[{res.text}]'
+        except (asyncio.TimeoutError, httpx.TimeoutException):
+            _logger.error("Mail API timed out")
+            return '451 Mail API timed out, try again later'
         except Exception as e:
             _logger.error(e)
             return '500 Internal server error'
@@ -128,6 +137,7 @@ server = Controller(
     port=settings.port,
     auth_require_tls=False,
     decode_data=True,
+    data_size_limit=settings.max_message_size,
     authenticator=handler.authenticator,
     auth_exclude_mechanism=["DONT"]
 )
