@@ -98,15 +98,17 @@ export const bindTelegramAddress = async (
     return address as string;
 }
 
-export const unbindTelegramAddress = async (
+const removeAddressFromTgUser = async (
     c: Context<HonoCustomType>, userId: string, address: string
-): Promise<boolean> => {
+): Promise<string | null> => {
     const jwtList = await c.env.KV.get<string[]>(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, 'json') || [];
     const newJwtList = [];
+    let matchedAddress: string | null = null;
     for (const jwt of jwtList) {
         try {
             const { address: kvAddress } = await Jwt.verify(jwt, c.env.JWT_SECRET, "HS256");
-            if (kvAddress == address) {
+            if (typeof kvAddress === "string" && kvAddress && kvAddress === address) {
+                matchedAddress = kvAddress;
                 continue;
             }
         } catch (e) {
@@ -114,8 +116,26 @@ export const unbindTelegramAddress = async (
         }
         newJwtList.push(jwt);
     }
-    await c.env.KV.put(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, JSON.stringify(newJwtList));
-    await c.env.KV.delete(`${CONSTANTS.TG_KV_PREFIX}:${address}`);
+    if (matchedAddress) {
+        await c.env.KV.put(`${CONSTANTS.TG_KV_PREFIX}:${userId}`, JSON.stringify(newJwtList));
+    }
+    return matchedAddress;
+}
+
+export const unbindTelegramAddress = async (
+    c: Context<HonoCustomType>, userId: string, address: string
+): Promise<boolean> => {
+    // Only addresses from the caller's own signed credentials may be unbound;
+    // the mapping key shares its prefix with per-user credential lists.
+    const ownedAddress = await removeAddressFromTgUser(c, userId, address);
+    if (!ownedAddress) {
+        throw Error("此地址不属于您");
+    }
+    const mappingKey = `${CONSTANTS.TG_KV_PREFIX}:${ownedAddress}`;
+    const mappedUserId = await c.env.KV.get<string>(mappingKey);
+    if (mappedUserId === userId.toString()) {
+        await c.env.KV.delete(mappingKey);
+    }
     return true;
 }
 
@@ -125,7 +145,8 @@ export const unbindTelegramByAddress = async (
     if (!c.env.KV) return true;
     const userId = await c.env.KV.get<string>(`${CONSTANTS.TG_KV_PREFIX}:${address}`)
     if (userId) {
-        return await unbindTelegramAddress(c, userId, address);
+        await removeAddressFromTgUser(c, userId, address);
+        await c.env.KV.delete(`${CONSTANTS.TG_KV_PREFIX}:${address}`);
     }
     return true;
 }
