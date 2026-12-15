@@ -1,12 +1,21 @@
 import { Context } from "hono";
 import { Jwt } from "hono/utils/jwt";
 import { CONSTANTS } from "../constants";
+import i18n from "../i18n";
 import { getBooleanValue, getIntValue, getJsonSetting } from "../utils";
 import { deleteAddressWithData, newAddress, generateRandomName } from "../common";
 
 export const tgUserNewAddress = async (
     c: Context<HonoCustomType>, userId: string, address: string
 ): Promise<{ address: string, jwt: string, password?: string | null }> => {
+    const msgs = i18n.getMessages(c.get("lang") || c.env.DEFAULT_LANG);
+    // Telegram identities are never website-signed-in users, so they count as anonymous.
+    if (getBooleanValue(c.env.DISABLE_ANONYMOUS_USER_CREATE_EMAIL)) {
+        throw Error(msgs.NewAddressAnonymousDisabledMsg);
+    }
+    if (!getBooleanValue(c.env.ENABLE_USER_CREATE_EMAIL)) {
+        throw Error(msgs.NewAddressDisabledMsg);
+    }
     if (c.env.RATE_LIMITER) {
         const { success } = await c.env.RATE_LIMITER.limit(
             { key: `${CONSTANTS.TG_KV_PREFIX}:${userId}` }
